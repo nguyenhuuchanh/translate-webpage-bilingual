@@ -2,6 +2,7 @@
 
 const DEFAULT_TARGET_LANG = 'vi';
 const DEFAULT_MASK_PII = true;
+const DEFAULT_ALLOW_MYMEMORY = false;
 const MAX_MEM_CACHE = 300;
 const MAX_SESSION_CACHE = 250;
 const SESSION_CACHE_KEY = 'bst_cache_v2';
@@ -9,21 +10,54 @@ const FETCH_TIMEOUT_MS = 8000;
 
 const MAX_BATCH_INPUT = 24;
 const MAX_INPUT_CHARS = 3000;
+const MYMEMORY_MAX_TOTAL_CHARS = 1350;
+const BASE_RATE_LIMIT_COOLDOWN_MS = 15000;
+const MAX_RATE_LIMIT_COOLDOWN_MS = 60000;
 const TARGET_LANG_RE = /^[a-z]{2,3}(?:-[A-Za-z]{2,4})?$/;
 
 const PII_PATTERNS = [
   /\b(?:sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{12,}|AIza[0-9A-Za-z_-]{20,}|AKIA[0-9A-Z]{16})\b/g,
   /\bBearer\s+[A-Za-z0-9._~+/=-]{16,}\b/gi,
   /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
-  /\b(?:\d{4}[ -]){3}\d{4}\b/g,
+  /\b(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token)\s*[:=]\s*(?:'[^'\r\n]{3,120}'|"[^"\r\n]{3,120}"|[^\s,;]{4,120})/gi,
   /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
+  /(?:(?:\+84|0084|0)(?:3|5|7|8|9)\d(?:[ .-]?\d){7}|\+\d{1,3}[ .-]?\(?\d{2,4}\)?[ .-]?\d{3,4}[ .-]?\d{3,4})\b/g,
 ];
+
+const CARD_CANDIDATE_RE = /\b(?:\d[ -]?){13,19}\b/g;
+
+function isValidLuhn(rawDigits) {
+  const digits = String(rawDigits || '').replace(/\D+/g, '');
+  if (digits.length < 13 || digits.length > 19) return false;
+  if (/^(\d)\1+$/.test(digits)) return false;
+  let sum = 0;
+  let doubleDigit = false;
+  for (let i = digits.length - 1; i >= 0; i--) {
+    let d = digits.charCodeAt(i) - 48;
+    if (doubleDigit) {
+      d *= 2;
+      if (d > 9) d -= 9;
+    }
+    sum += d;
+    doubleDigit = !doubleDigit;
+  }
+  return sum % 10 === 0;
+}
 
 function maskSensitive(text) {
   if (!text || typeof text !== 'string') return { masked: text || '', entries: [] };
   const entries = [];
   let masked = text;
   let counter = 1;
+  const issueToken = (match) => {
+    const trimmed = match.replace(/[ -]+$/, '');
+    const suffix = match.slice(trimmed.length);
+    const token = `ZXQ91${counter}QZ`;
+    entries.push({ token, value: trimmed });
+    counter += 1;
+    return token + suffix;
+  };
+
   for (const regex of PII_PATTERNS) {
     regex.lastIndex = 0;
     masked = masked.replace(regex, (match) => {
@@ -33,6 +67,14 @@ function maskSensitive(text) {
       return token;
     });
   }
+
+  CARD_CANDIDATE_RE.lastIndex = 0;
+  masked = masked.replace(CARD_CANDIDATE_RE, (match) => {
+    const trimmed = match.replace(/[ -]+$/, '');
+    if (!isValidLuhn(trimmed)) return match;
+    return issueToken(match);
+  });
+
   return { masked, entries };
 }
 
@@ -47,6 +89,9 @@ function restoreSensitive(text, entries) {
 }
 
 function splitForMyMemory(text, maxLen = 450, maxChunks = 3) {
+  if (text.length > maxLen * maxChunks) {
+    throw new Error('Đoạn văn quá dài đối với dịch vụ dự phòng MyMemory (tối đa 1.350 ký tự).');
+  }
   if (text.length <= maxLen) return [text];
   const sentences = text.match(/[^.!?]+[.!?]*\s*/g) || [text];
   const chunks = [];
@@ -56,14 +101,23 @@ function splitForMyMemory(text, maxLen = 450, maxChunks = 3) {
       cur += part;
     } else {
       if (cur.trim()) chunks.push(cur.trim());
-      if (chunks.length >= maxChunks) return chunks;
-      cur = part.length > maxLen ? part.slice(0, maxLen) : part;
+      if (part.length > maxLen) {
+        let rest = part;
+        while (rest.length > maxLen) {
+          chunks.push(rest.slice(0, maxLen));
+          rest = rest.slice(maxLen);
+        }
+        cur = rest;
+      } else {
+        cur = part;
+      }
     }
   }
-  if (cur.trim() && chunks.length < maxChunks) {
-    chunks.push(cur.trim());
+  if (cur.trim()) chunks.push(cur.trim());
+  if (chunks.length > maxChunks) {
+    throw new Error('Đoạn văn vượt giới hạn chia đoạn của MyMemory.');
   }
-  return chunks.length > 0 ? chunks : [text.slice(0, maxLen)];
+  return chunks;
 }
 
 function parseGoogleBatchResponse(data, expectedLen) {
@@ -97,6 +151,34 @@ const memCache = new Map();
 const inFlight = new Map();
 let sessionLoaded = false;
 let persistTimer = null;
+let rateLimitedUntil = 0;
+let consecutive429 = 0;
+
+function createHttpError(message, status) {
+  const err = new Error(message);
+  err.status = status;
+  return err;
+}
+
+function noteRateLimit() {
+  consecutive429 = Math.min(4, consecutive429 + 1);
+  const waitMs = Math.min(
+    MAX_RATE_LIMIT_COOLDOWN_MS,
+    BASE_RATE_LIMIT_COOLDOWN_MS * Math.pow(2, consecutive429 - 1)
+  );
+  rateLimitedUntil = Date.now() + waitMs;
+  const secs = Math.ceil(waitMs / 1000);
+  const err = createHttpError(
+    `Máy chủ dịch đang giới hạn tốc độ (HTTP 429). Tạm nghỉ ${secs} giây.`,
+    429
+  );
+  err.retryAfterMs = waitMs;
+  return err;
+}
+
+function clearRateLimitStreak() {
+  consecutive429 = 0;
+}
 
 function cacheKey(text, targetLang, maskPii) {
   return `${targetLang}::${maskPii ? 1 : 0}::${text}`;
@@ -163,8 +245,9 @@ async function translateBatchGoogle(texts, targetLang) {
     headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
     body: params.toString(),
   });
-  if (!res.ok) throw new Error(`Google batch HTTP ${res.status}`);
+  if (!res.ok) throw createHttpError(`Google batch HTTP ${res.status}`, res.status);
   const data = await res.json();
+  clearRateLimitStreak();
   return parseGoogleBatchResponse(data, texts.length);
 }
 
@@ -173,7 +256,7 @@ async function translateSingleGoogle(text, targetLang) {
     'https://translate.googleapis.com/translate_a/single' +
     `?client=gtx&sl=auto&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(text)}`;
   const res = await fetchWithTimeout(url);
-  if (!res.ok) throw new Error(`Google single HTTP ${res.status}`);
+  if (!res.ok) throw createHttpError(`Google single HTTP ${res.status}`, res.status);
   const data = await res.json();
   if (!Array.isArray(data) || !Array.isArray(data[0])) {
     throw new Error('Unexpected Google single format');
@@ -183,6 +266,7 @@ async function translateSingleGoogle(text, targetLang) {
     .join('')
     .trim();
   if (!translated) throw new Error('Empty Google single result');
+  clearRateLimitStreak();
   return {
     translated,
     srcLang: typeof data[2] === 'string' ? data[2] : '',
@@ -195,10 +279,10 @@ async function translateChunkMyMemory(chunk, targetLang) {
     'https://api.mymemory.translated.net/get' +
     `?q=${encodeURIComponent(chunk)}&langpair=${encodeURIComponent(`autodetect|${targetLang}`)}`;
   const res = await fetchWithTimeout(url);
-  if (!res.ok) throw new Error(`MyMemory HTTP ${res.status}`);
+  if (!res.ok) throw createHttpError(`MyMemory HTTP ${res.status}`, res.status);
   const data = await res.json();
   if (Number(data?.responseStatus) !== 200 || data?.quotaFinished) {
-    throw new Error(`MyMemory status ${data?.responseStatus}`);
+    throw createHttpError(`MyMemory status ${data?.responseStatus}`, Number(data?.responseStatus) || 429);
   }
   const translated = data?.responseData?.translatedText?.trim();
   if (!translated || /MYMEMORY WARNING/i.test(translated)) {
@@ -208,6 +292,9 @@ async function translateChunkMyMemory(chunk, targetLang) {
 }
 
 async function translateMyMemory(text, targetLang) {
+  if (text.length > MYMEMORY_MAX_TOTAL_CHARS) {
+    throw new Error('Đoạn văn quá dài đối với dịch vụ dự phòng MyMemory (tối đa 1.350 ký tự).');
+  }
   const chunks = splitForMyMemory(text, 450, 3);
   const parts = [];
   for (const chunk of chunks) {
@@ -216,10 +303,12 @@ async function translateMyMemory(text, targetLang) {
   return { translated: parts.join(' ').trim(), srcLang: '', engine: 'mymemory' };
 }
 
-async function translateSingleFallback(maskedText, targetLang) {
+async function translateSingleFallback(maskedText, targetLang, allowMyMemory) {
   try {
     return await translateSingleGoogle(maskedText, targetLang);
-  } catch {
+  } catch (err) {
+    if (err?.status === 429) throw err;
+    if (!allowMyMemory) throw err;
     return await translateMyMemory(maskedText, targetLang);
   }
 }
@@ -234,6 +323,8 @@ async function translateBatch(rawTexts, options = {}) {
   const rawLang = typeof options.targetLang === 'string' ? options.targetLang.trim() : '';
   const targetLang = TARGET_LANG_RE.test(rawLang) ? rawLang : DEFAULT_TARGET_LANG;
   const maskPii = options.maskPii !== undefined ? Boolean(options.maskPii) : DEFAULT_MASK_PII;
+  const allowMyMemory =
+    options.allowMyMemory !== undefined ? Boolean(options.allowMyMemory) : DEFAULT_ALLOW_MYMEMORY;
 
   const out = new Array(list.length).fill(null);
   const missByKey = new Map();
@@ -266,6 +357,17 @@ async function translateBatch(rawTexts, options = {}) {
       );
       continue;
     }
+
+    if (Date.now() < rateLimitedUntil) {
+      const remSec = Math.max(1, Math.ceil((rateLimitedUntil - Date.now()) / 1000));
+      const rlErr = createHttpError(
+        `Máy chủ dịch đang tạm nghỉ giới hạn tốc độ (HTTP 429). Vui lòng chờ ${remSec} giây.`,
+        429
+      );
+      rlErr.retryAfterMs = rateLimitedUntil - Date.now();
+      throw rlErr;
+    }
+
     if (!missByKey.has(key)) {
       let resolveFn;
       let rejectFn;
@@ -273,7 +375,6 @@ async function translateBatch(rawTexts, options = {}) {
         resolveFn = res;
         rejectFn = rej;
       });
-      // Prevent UnhandledPromiseRejection in MV3 SW when nobody else awaits this inFlight key.
       promise.catch(() => {});
       inFlight.set(key, promise);
       missByKey.set(key, {
@@ -314,12 +415,25 @@ async function translateBatch(rawTexts, options = {}) {
           out[caller.idx] = { ...value, translated };
         }
       }
-    } catch {
-      let lastErr = null;
+    } catch (batchErr) {
+      // S1: Never fan out 12x single + 12x MyMemory requests when Google returns HTTP 429!
+      if (batchErr?.status === 429 || batchErr?.status === 503) {
+        const rlErr = batchErr.status === 429 ? noteRateLimit() : batchErr;
+        for (const m of misses) {
+          if (inFlight.has(m.key)) {
+            inFlight.delete(m.key);
+            m.rejectFn(rlErr);
+          }
+        }
+        await Promise.allSettled(waitPromises);
+        throw rlErr;
+      }
+
+      let lastErr = batchErr;
       for (const m of misses) {
         if (!inFlight.has(m.key)) continue;
         try {
-          const fb = await translateSingleFallback(m.masked, targetLang);
+          const fb = await translateSingleFallback(m.masked, targetLang, allowMyMemory);
           const value = { translated: fb.translated, srcLang: fb.srcLang, engine: fb.engine };
           setCache(m.key, value);
           inFlight.delete(m.key);
@@ -331,9 +445,20 @@ async function translateBatch(rawTexts, options = {}) {
             out[caller.idx] = { ...value, translated };
           }
         } catch (err) {
-          lastErr = err;
+          const finalErr = err?.status === 429 ? noteRateLimit() : err;
+          lastErr = finalErr;
           inFlight.delete(m.key);
-          m.rejectFn(err);
+          m.rejectFn(finalErr);
+          // Stop hammering remaining items if single endpoint is also down or rate-limited
+          if (err?.status === 429 || !allowMyMemory) {
+            for (const rest of misses) {
+              if (inFlight.has(rest.key)) {
+                inFlight.delete(rest.key);
+                rest.rejectFn(finalErr);
+              }
+            }
+            break;
+          }
         }
       }
       if (lastErr && out.some((item) => !item)) {
@@ -371,10 +496,16 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
           const results = await translateBatch(message.texts, {
             targetLang: message.targetLang,
             maskPii: message.maskPii,
+            allowMyMemory: message.allowMyMemory,
           });
           sendResponse({ ok: true, results });
         } catch (err) {
-          sendResponse({ ok: false, error: err?.message || 'Batch translate failed' });
+          sendResponse({
+            ok: false,
+            error: err?.message || 'Không thể dịch lúc này.',
+            status: err?.status || 0,
+            retryAfterMs: err?.retryAfterMs || 0,
+          });
         }
       })();
       return true;
@@ -386,10 +517,15 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
           const [res] = await translateBatch([message.text], {
             targetLang: message.targetLang,
             maskPii: message.maskPii,
+            allowMyMemory: message.allowMyMemory,
           });
           sendResponse({ ok: true, ...res });
         } catch (err) {
-          sendResponse({ ok: false, error: err?.message || 'Translate failed' });
+          sendResponse({
+            ok: false,
+            error: err?.message || 'Không thể dịch lúc này.',
+            status: err?.status || 0,
+          });
         }
       })();
       return true;
@@ -421,6 +557,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
+    isValidLuhn,
     maskSensitive,
     restoreSensitive,
     splitForMyMemory,

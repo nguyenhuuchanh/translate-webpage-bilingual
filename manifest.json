@@ -1,8 +1,9 @@
 {
   "manifest_version": 3,
   "name": "Bilingual Study Translator",
-  "version": "2.0.0",
-  "description": "Dịch song ngữ siêu nhẹ (batching, Shadow DOM, bảo vệ code), bôi đen tra từ & lưu sổ từ vựng.",
+  "version": "2.0.1",
+  "minimum_chrome_version": "105",
+  "description": "Dịch song ngữ an toàn cho React/SPA (gom lô, bảo vệ form/code/bản nháp), bôi đen tra từ & lưu sổ từ vựng.",
   "permissions": [
     "storage",
     "activeTab"

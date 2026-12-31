@@ -12,7 +12,7 @@
       <img src="icons/icon48.png" alt="Logo" class="logo" />
       <div>
         <h1>Bilingual Study <span class="ver">v2</span></h1>
-        <p class="subtitle">Dịch song ngữ siêu nhẹ &amp; sổ từ</p>
+        <p class="subtitle">Dịch song ngữ an toàn &amp; sổ từ</p>
       </div>
     </header>
 
@@ -41,11 +41,16 @@
       </label>
 
       <label class="switch-row" for="toggle-mask">
-        <span>Che email &amp; API key trước khi dịch</span>
+        <span>Che email, thẻ, SĐT &amp; khóa API phổ biến</span>
         <input type="checkbox" id="toggle-mask" checked />
       </label>
 
-      <p class="footer-note">Mẹo: giữ <strong>Alt + bôi đen</strong> để dịch ngay. Gom lô 12 đoạn/request, bảo vệ mã <code>&lt;code&gt;</code>, 0 CSS nền khi tắt.</p>
+      <label class="switch-row" for="toggle-mymemory">
+        <span>Dự phòng MyMemory khi Google lỗi (≤1.350 ký tự)</span>
+        <input type="checkbox" id="toggle-mymemory" />
+      </label>
+
+      <p class="footer-note">Văn bản cần dịch được gửi tới <strong>Google Translate</strong> (và <strong>MyMemory</strong> nếu bạn tự bật dự phòng). Bộ che tự động có giới hạn — không bật dịch trên trang ngân hàng, mật khẩu hay tài liệu mật.</p>
     </section>
 
     <section id="panel-vocab" class="panel hidden">
@@ -54,7 +59,7 @@
         <button type="button" id="btn-clear-vocab" class="small-btn danger">Xóa hết</button>
       </div>
       <ul id="vocab-list" class="vocab-list"></ul>
-      <p id="vocab-empty" class="empty-note">Chưa có từ nào. Bôi đen từ tiếng Anh rồi bấm "Lưu".</p>
+      <p id="vocab-empty" class="empty-note">Chưa có từ nào (tối đa 300 từ). Bôi đen từ tiếng Anh rồi bấm "Lưu".</p>
     </section>
   </main>
   <script src="popup.js"></script>

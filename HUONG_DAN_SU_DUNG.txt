@@ -1,25 +1,28 @@
-BILINGUAL STUDY TRANSLATOR v2.0.0 — HƯỚNG DẪN SỬ DỤNG
+BILINGUAL STUDY TRANSLATOR v2.0.1 — HƯỚNG DẪN SỬ DỤNG
 ======================================================
 
 1. Cập nhật / Cài đặt trong Chrome:
    - Mở chrome://extensions (bật Chế độ nhà phát triển).
-   - Nếu đã cài: bấm Tải lại (↻) → phiên bản lên 2.0.0.
-   - Nếu cài mới: bấm "Tải tiện ích đã giải nén" và chọn đúng thư mục:
-     thư mục bilingual-study-translator vừa tải về (thư mục chứa manifest.json)
+   - Nếu đã cài: bấm Tải lại (↻) → phiên bản lên 2.0.1.
+   - Nếu cài mới: bấm "Tải tiện ích đã giải nén" và chọn thư mục bilingual-study-translator
+     (thư mục chứa tệp manifest.json).
    - Bấm F5 trên các tab web đang mở để áp dụng bản mới.
 
 2. Cách dùng nhanh:
-   - Alt + T (hoặc bấm biểu tượng tiện ích): bật/tắt dịch song ngữ cả trang.
-     Biểu tượng sẽ hiện huy hiệu "ON" trên tab đang bật dịch.
-   - Chế độ hiển thị: Song ngữ (gốc + dịch) hoặc Chỉ hiện tiếng Việt (giữ nguyên cỡ chữ tiêu đề).
+   - Phím tắt Alt + T: bật/tắt dịch song ngữ trực tiếp trên trang hiện tại (biểu tượng hiện "ON").
+   - Bấm biểu tượng tiện ích trên thanh công cụ: mở cửa sổ điều khiển & sổ từ vựng.
+   - Kiểu hiển thị:
+     • Song ngữ (gốc + dịch): giữ nguyên 100% node gốc (an toàn cho React/SPA và bố cục flex).
+     • Chỉ hiện tiếng Việt: ẩn chữ gốc bằng CSS (tự giữ nguyên form nhập liệu, nút bấm và liên kết).
    - Bôi đen từ/câu tiếng Anh:
-     • Bình thường: hiện nút nhỏ "Dịch" (không gửi request khi bạn chỉ bôi đen để copy Ctrl+C).
-     • Giữ Alt + bôi đen: mở ngay thẻ dịch (Nghe / Chép / Lưu vào sổ từ).
-   - Tab Sổ từ: nghe phát âm, xóa từng từ, xuất CSV an toàn cho Excel.
+     • Bình thường: hiện nút "Dịch" trong Shadow DOM khép kín.
+     • Giữ Alt + bôi đen: mở ngay thẻ dịch (Nghe / Chép / Lưu vào sổ từ, tối đa 300 từ, xác nhận 2 bước khi xóa hết).
 
-3. Tối ưu kỹ thuật v2.0.0 (siêu nhẹ, 0 framework):
-   - Gom lô 12 đoạn / 1 HTTP POST (giảm mạnh số request mạng & tránh lỗi 429).
-   - Cache 2 tầng (RAM + chrome.storage.session) + chống gọi trùng khi cuộn nhanh.
-   - Bảo vệ mã code ngắn inline (<code>fetchData()</code>) không bị dịch sai.
-   - Tự che email & API key cục bộ trước khi gửi dịch.
-   - Shadow DOM cách ly CSS & 0 CSS nền trên các tab không bật dịch.
+3. Quyền riêng tư & An toàn dữ liệu v2.0.1:
+   - Không bao giờ quét hoặc gửi nội dung đang soạn trong ô nhập liệu / vùng contenteditable.
+   - Văn bản cần dịch được gửi tới Google Translate (translate.googleapis.com). Dịch vụ dự phòng
+     MyMemory mặc định TẮT — chỉ hoạt động nếu bạn tự bật trong popup (giới hạn <= 1.350 ký tự).
+   - Tự động dừng và giãn cách khi gặp lỗi giới hạn tốc độ (HTTP 429), có thông báo rõ trên màn hình.
+   - Che cục bộ email, số thẻ (chuẩn Luhn), số điện thoại, mật khẩu dạng key=value và API key phổ biến
+     trước khi gửi dịch. Lưu ý: bộ che theo mẫu không thể nhận diện mọi dữ liệu mật tự do — không bật
+     dịch trang trên Gmail, ngân hàng hoặc tài liệu nội bộ nhạy cảm.

@@ -1,14 +1,15 @@
 # Bilingual Study Translator
 
-Tiện ích Chrome (Manifest V3) dịch song ngữ nhẹ nhàng, hỗ trợ bôi đen tra từ, bảo vệ đoạn mã nguồn và lưu sổ từ vựng cá nhân.
+Tiện ích Chrome (Manifest V3) dịch song ngữ nhẹ nhàng, hỗ trợ bôi đen tra từ, bảo vệ đoạn mã nguồn/vùng nhập liệu và lưu sổ từ vựng cá nhân.
 
-## Tính năng chính (v2.0.0)
+## Tính năng & bản vá chính (v2.0.1)
 
-- Dịch song ngữ cả trang hoặc chỉ hiện tiếng Việt (`Alt + T` để bật/tắt nhanh).
-- Bôi đen để tra từ (hoặc giữ `Alt` + bôi đen để mở ngay thẻ dịch), nghe phát âm và lưu vào sổ từ.
-- Gom lô đoạn dịch để giảm số lượng yêu cầu mạng, kèm cache 2 tầng (RAM + `chrome.storage.session`).
-- Bảo vệ nội dung trong thẻ `<code>` không bị dịch sai và tự che email/mẫu khóa bí mật trước khi gửi yêu cầu dịch.
-- Xuất sổ từ vựng ra CSV an toàn cho Excel.
+- Dịch song ngữ cả trang hoặc chỉ hiện tiếng Việt (`Alt + T` để bật/tắt nhanh, `minimum_chrome_version: "105"`).
+- **Không di chuyển nút DOM gốc** khi dịch: an toàn hơn cho ứng dụng React/SPA, giữ nguyên chiều rộng bố cục `flex` và màu liên kết.
+- **Bảo vệ biểu mẫu & bản nháp:** bỏ qua mọi khối chứa `input`/`button`/`select`/`textarea`/`form` và vùng đang soạn thảo (`contenteditable`), giữ nguyên nút mật khẩu/đăng nhập/liên kết ở chế độ chỉ tiếng Việt.
+- Tôn trọng `translate="no"` / `.notranslate`; giữ nguyên nội dung trong `<code>`, `<kbd>`, `<samp>`, `<var>` thay vì xóa mất; tự dịch lại khi nội dung trang thay đổi (ví dụ bộ đếm `0 → 1`).
+- Khi gặp lỗi giới hạn tốc độ `HTTP 429`, dừng ngay sau **1 yêu cầu**, tự giãn cách `15–60s` và báo bằng thông báo trong Shadow DOM đóng (`mode: 'closed'`).
+- Sổ từ vựng tối đa 300 mục: thêm xác nhận 2 bước khi bấm **Xóa hết**, báo khi đầy thay vì tự xóa từ cũ, và xuất CSV an toàn cho Excel.
 
 ## Cài đặt
 
@@ -19,10 +20,10 @@ Tiện ích Chrome (Manifest V3) dịch song ngữ nhẹ nhàng, hỗ trợ bôi
 
 ## Quyền truy cập & quyền riêng tư
 
-- **Dữ liệu được gửi đi khi dịch:** Tiện ích chỉ gửi **đoạn văn bản cần dịch** ra ngoài khi người dùng chủ động bật dịch cả trang (`Alt + T` / popup) hoặc bấm tra từ đã bôi đen. Hai dịch vụ bên thứ ba được gọi là:
+- **Dữ liệu được gửi đi khi dịch:** Tiện ích chỉ gửi **đoạn văn bản cần dịch** ra ngoài khi người dùng chủ động bật dịch cả trang (`Alt + T` / popup) hoặc bấm tra từ đã bôi đen:
   - **Google Translate** (`https://translate.googleapis.com/*`) — dịch vụ chính.
-  - **MyMemory** (`https://api.mymemory.translated.net/*`) — dịch vụ dự phòng khi dịch vụ chính lỗi.
-- **Tự che thông tin nhạy cảm cục bộ:** Mặc định tiện ích bật chế độ che tự động (`maskPii: true`, có thể bật/tắt trong popup) để thay thế tạm email, một số mẫu khóa/API key phổ biến, chuỗi `Bearer`/JWT và dãy 16 chữ số dạng số thẻ **ngay trên máy trước khi gửi dịch**. Vì việc nhận diện chỉ dựa trên mẫu phổ biến, bạn không nên dùng tính năng dịch trên tài liệu mật hoặc thông tin nhạy cảm.
+  - **MyMemory** (`https://api.mymemory.translated.net/*`) — **tắt mặc định**; chỉ được gọi nếu người dùng chủ động bật công tắc dự phòng trong popup (từ chối đoạn `> 1.350` ký tự thay vì cắt cụt âm thầm).
+- **Tự che thông tin nhạy cảm cục bộ:** Mặc định tiện ích bật chế độ che tự động (`maskPii: true`, có thể bật/tắt trong popup) để thay thế tạm email, một số mẫu khóa/API key phổ biến, chuỗi `Bearer`/JWT, số thẻ 13–19 chữ số viết liền (kiểm Luhn), số điện thoại và chuỗi `password=...` **ngay trên máy trước khi gửi dịch**. Vì việc nhận diện chỉ dựa trên mẫu phổ biến, không nên bật dịch trên trang ngân hàng, mật khẩu hay tài liệu mật.
 - **Dữ liệu lưu trên máy:** Sổ từ vựng (tối đa 300 mục) và cài đặt lưu trong `chrome.storage.local`; bộ nhớ đệm bản dịch tạm thời lưu trong `chrome.storage.session` (tự xóa khi đóng trình duyệt). Tiện ích không có máy chủ riêng và không gửi sổ từ ra ngoài.
 - **Phạm vi hoạt động (`http://*/*`, `https://*/*`):** Cần quyền chạy trên mọi trang để hiển thị bản dịch song ngữ và thẻ tra từ trên trang người dùng đang đọc; không tự gửi yêu cầu dịch nếu bạn chưa thao tác.
 

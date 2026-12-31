@@ -10,6 +10,7 @@
   const selectMode = document.getElementById('select-mode');
   const toggleSelection = document.getElementById('toggle-selection');
   const toggleMask = document.getElementById('toggle-mask');
+  const toggleMyMemory = document.getElementById('toggle-mymemory');
   const vocabCount = document.getElementById('vocab-count');
   const vocabListEl = document.getElementById('vocab-list');
   const vocabEmpty = document.getElementById('vocab-empty');
@@ -17,6 +18,17 @@
   const btnClearVocab = document.getElementById('btn-clear-vocab');
 
   let currentVocab = [];
+  let confirmingClear = false;
+  let confirmClearTimer = null;
+
+  function resetClearConfirm() {
+    confirmingClear = false;
+    if (confirmClearTimer) {
+      clearTimeout(confirmClearTimer);
+      confirmClearTimer = null;
+    }
+    btnClearVocab.textContent = 'Xóa hết';
+  }
 
   function switchTab(name) {
     const isTranslate = name === 'translate';
@@ -24,6 +36,7 @@
     tabVocab.classList.toggle('active', !isTranslate);
     panelTranslate.classList.toggle('hidden', !isTranslate);
     panelVocab.classList.toggle('hidden', isTranslate);
+    if (isTranslate) resetClearConfirm();
   }
 
   function renderPageButton(active) {
@@ -45,6 +58,7 @@
     vocabCount.textContent = String(currentVocab.length);
     vocabListEl.replaceChildren();
     vocabEmpty.classList.toggle('hidden', currentVocab.length > 0);
+    if (currentVocab.length === 0) resetClearConfirm();
 
     const frag = document.createDocumentFragment();
     currentVocab.forEach((item) => {
@@ -115,6 +129,12 @@
     await chrome.storage.local.set({ maskPii: toggleMask.checked });
   });
 
+  if (toggleMyMemory) {
+    toggleMyMemory.addEventListener('change', async () => {
+      await chrome.storage.local.set({ allowMyMemory: toggleMyMemory.checked });
+    });
+  }
+
   btnExportCsv.addEventListener('click', () => {
     if (currentVocab.length === 0) return;
     const escapeCsv = (s) => {
@@ -137,6 +157,14 @@
 
   btnClearVocab.addEventListener('click', async () => {
     if (currentVocab.length === 0) return;
+    if (!confirmingClear) {
+      confirmingClear = true;
+      btnClearVocab.textContent = `Xác nhận xóa (${currentVocab.length})?`;
+      if (confirmClearTimer) clearTimeout(confirmClearTimer);
+      confirmClearTimer = setTimeout(resetClearConfirm, 4000);
+      return;
+    }
+    resetClearConfirm();
     await chrome.storage.local.set({ vocabList: [] });
     renderVocab([]);
   });
@@ -153,11 +181,13 @@
       displayMode: 'bilingual',
       selectionEnabled: true,
       maskPii: true,
+      allowMyMemory: false,
       vocabList: [],
     });
     selectMode.value = res.displayMode;
     toggleSelection.checked = Boolean(res.selectionEnabled);
     toggleMask.checked = Boolean(res.maskPii);
+    if (toggleMyMemory) toggleMyMemory.checked = Boolean(res.allowMyMemory);
     renderVocab(res.vocabList);
 
     try {
