@@ -1,6 +1,15 @@
-# Bilingual Study Translator
+# Translate Webpages in Bilingual View (Bilingual Study Translator)
 
 Tiện ích Chrome (Manifest V3) dịch song ngữ nhẹ nhàng, hỗ trợ bôi đen tra từ, bảo vệ đoạn mã nguồn/vùng nhập liệu và lưu sổ từ vựng cá nhân.
+
+## What it does
+
+- Displays a bilingual webpage view (original + translation) or translated-only view (`Alt + T`) without reparenting original DOM nodes.
+- Provides selected-text translation with pronunciation, copy, and a local study vocabulary list (up to 300 entries, CSV export).
+- Masks common sensitive patterns locally (emails, common API-key/token formats, `Bearer`/JWT, Luhn 13–19 digit card numbers, phone numbers, inline `password=...`) before sending text to be translated.
+- Uses **Google Translate** as the primary service and **optional MyMemory** fallback (disabled by default; only enabled when you turn it on in the popup).
+
+**Search terms:** translate webpage bilingual, bilingual translator Chrome extension, selection translator.
 
 ## Tính năng & bản vá chính (v2.0.1)
 
