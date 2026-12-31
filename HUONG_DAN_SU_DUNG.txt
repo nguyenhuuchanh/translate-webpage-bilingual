@@ -1,0 +1,25 @@
+BILINGUAL STUDY TRANSLATOR v2.0.0 — HƯỚNG DẪN SỬ DỤNG
+======================================================
+
+1. Cập nhật / Cài đặt trong Chrome:
+   - Mở chrome://extensions (bật Chế độ nhà phát triển).
+   - Nếu đã cài: bấm Tải lại (↻) → phiên bản lên 2.0.0.
+   - Nếu cài mới: bấm "Tải tiện ích đã giải nén" và chọn đúng thư mục:
+     thư mục bilingual-study-translator vừa tải về (thư mục chứa manifest.json)
+   - Bấm F5 trên các tab web đang mở để áp dụng bản mới.
+
+2. Cách dùng nhanh:
+   - Alt + T (hoặc bấm biểu tượng tiện ích): bật/tắt dịch song ngữ cả trang.
+     Biểu tượng sẽ hiện huy hiệu "ON" trên tab đang bật dịch.
+   - Chế độ hiển thị: Song ngữ (gốc + dịch) hoặc Chỉ hiện tiếng Việt (giữ nguyên cỡ chữ tiêu đề).
+   - Bôi đen từ/câu tiếng Anh:
+     • Bình thường: hiện nút nhỏ "Dịch" (không gửi request khi bạn chỉ bôi đen để copy Ctrl+C).
+     • Giữ Alt + bôi đen: mở ngay thẻ dịch (Nghe / Chép / Lưu vào sổ từ).
+   - Tab Sổ từ: nghe phát âm, xóa từng từ, xuất CSV an toàn cho Excel.
+
+3. Tối ưu kỹ thuật v2.0.0 (siêu nhẹ, 0 framework):
+   - Gom lô 12 đoạn / 1 HTTP POST (giảm mạnh số request mạng & tránh lỗi 429).
+   - Cache 2 tầng (RAM + chrome.storage.session) + chống gọi trùng khi cuộn nhanh.
+   - Bảo vệ mã code ngắn inline (<code>fetchData()</code>) không bị dịch sai.
+   - Tự che email & API key cục bộ trước khi gửi dịch.
+   - Shadow DOM cách ly CSS & 0 CSS nền trên các tab không bật dịch.

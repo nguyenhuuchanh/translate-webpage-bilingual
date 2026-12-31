@@ -1,0 +1,431 @@
+'use strict';
+
+const DEFAULT_TARGET_LANG = 'vi';
+const DEFAULT_MASK_PII = true;
+const MAX_MEM_CACHE = 300;
+const MAX_SESSION_CACHE = 250;
+const SESSION_CACHE_KEY = 'bst_cache_v2';
+const FETCH_TIMEOUT_MS = 8000;
+
+const MAX_BATCH_INPUT = 24;
+const MAX_INPUT_CHARS = 3000;
+const TARGET_LANG_RE = /^[a-z]{2,3}(?:-[A-Za-z]{2,4})?$/;
+
+const PII_PATTERNS = [
+  /\b(?:sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{12,}|AIza[0-9A-Za-z_-]{20,}|AKIA[0-9A-Z]{16})\b/g,
+  /\bBearer\s+[A-Za-z0-9._~+/=-]{16,}\b/gi,
+  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
+  /\b(?:\d{4}[ -]){3}\d{4}\b/g,
+  /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
+];
+
+function maskSensitive(text) {
+  if (!text || typeof text !== 'string') return { masked: text || '', entries: [] };
+  const entries = [];
+  let masked = text;
+  let counter = 1;
+  for (const regex of PII_PATTERNS) {
+    regex.lastIndex = 0;
+    masked = masked.replace(regex, (match) => {
+      const token = `ZXQ91${counter}QZ`;
+      entries.push({ token, value: match });
+      counter += 1;
+      return token;
+    });
+  }
+  return { masked, entries };
+}
+
+function restoreSensitive(text, entries) {
+  if (!text || !entries || entries.length === 0) return text || '';
+  let restored = text;
+  for (const { token, value } of entries) {
+    const flexible = new RegExp(token.split('').join('\\s*'), 'gi');
+    restored = restored.replace(flexible, () => value);
+  }
+  return restored;
+}
+
+function splitForMyMemory(text, maxLen = 450, maxChunks = 3) {
+  if (text.length <= maxLen) return [text];
+  const sentences = text.match(/[^.!?]+[.!?]*\s*/g) || [text];
+  const chunks = [];
+  let cur = '';
+  for (const part of sentences) {
+    if ((cur + part).length <= maxLen) {
+      cur += part;
+    } else {
+      if (cur.trim()) chunks.push(cur.trim());
+      if (chunks.length >= maxChunks) return chunks;
+      cur = part.length > maxLen ? part.slice(0, maxLen) : part;
+    }
+  }
+  if (cur.trim() && chunks.length < maxChunks) {
+    chunks.push(cur.trim());
+  }
+  return chunks.length > 0 ? chunks : [text.slice(0, maxLen)];
+}
+
+function parseGoogleBatchResponse(data, expectedLen) {
+  if (
+    expectedLen === 1 &&
+    Array.isArray(data) &&
+    data.length === 2 &&
+    typeof data[0] === 'string' &&
+    typeof data[1] === 'string'
+  ) {
+    return [{ translated: data[0].trim(), srcLang: data[1].trim() }];
+  }
+  if (!Array.isArray(data) || data.length !== expectedLen) {
+    throw new Error('Unexpected Google batch format');
+  }
+  return data.map((entry) => {
+    if (Array.isArray(entry)) {
+      return {
+        translated: String(entry[0] || '').trim(),
+        srcLang: String(entry[1] || '').trim(),
+      };
+    }
+    return {
+      translated: String(entry || '').trim(),
+      srcLang: '',
+    };
+  });
+}
+
+const memCache = new Map();
+const inFlight = new Map();
+let sessionLoaded = false;
+let persistTimer = null;
+
+function cacheKey(text, targetLang, maskPii) {
+  return `${targetLang}::${maskPii ? 1 : 0}::${text}`;
+}
+
+async function ensureSessionCache() {
+  if (sessionLoaded) return;
+  sessionLoaded = true;
+  if (typeof chrome === 'undefined' || !chrome.storage?.session) return;
+  try {
+    const res = await chrome.storage.session.get(SESSION_CACHE_KEY);
+    const saved = res?.[SESSION_CACHE_KEY];
+    if (Array.isArray(saved)) {
+      for (const [k, v] of saved) {
+        if (typeof k === 'string' && v && typeof v.translated === 'string') {
+          memCache.set(k, v);
+        }
+      }
+    }
+  } catch {
+    // Ignore session storage unavailability
+  }
+}
+
+function scheduleSessionPersist() {
+  if (typeof chrome === 'undefined' || !chrome.storage?.session || persistTimer) return;
+  persistTimer = setTimeout(async () => {
+    persistTimer = null;
+    try {
+      const entries = Array.from(memCache.entries()).slice(-MAX_SESSION_CACHE);
+      await chrome.storage.session.set({ [SESSION_CACHE_KEY]: entries });
+    } catch {
+      // Ignore transient quota errors
+    }
+  }, 500);
+}
+
+function setCache(key, value) {
+  if (memCache.has(key)) memCache.delete(key);
+  if (memCache.size >= MAX_MEM_CACHE) {
+    const oldest = memCache.keys().next().value;
+    memCache.delete(oldest);
+  }
+  memCache.set(key, value);
+  scheduleSessionPersist();
+}
+
+async function fetchWithTimeout(url, init = {}, timeoutMs = FETCH_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function translateBatchGoogle(texts, targetLang) {
+  const params = new URLSearchParams();
+  for (const t of texts) params.append('q', t);
+  const url = `https://translate.googleapis.com/translate_a/t?client=gtx&sl=auto&tl=${encodeURIComponent(targetLang)}`;
+  const res = await fetchWithTimeout(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+    body: params.toString(),
+  });
+  if (!res.ok) throw new Error(`Google batch HTTP ${res.status}`);
+  const data = await res.json();
+  return parseGoogleBatchResponse(data, texts.length);
+}
+
+async function translateSingleGoogle(text, targetLang) {
+  const url =
+    'https://translate.googleapis.com/translate_a/single' +
+    `?client=gtx&sl=auto&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(text)}`;
+  const res = await fetchWithTimeout(url);
+  if (!res.ok) throw new Error(`Google single HTTP ${res.status}`);
+  const data = await res.json();
+  if (!Array.isArray(data) || !Array.isArray(data[0])) {
+    throw new Error('Unexpected Google single format');
+  }
+  const translated = data[0]
+    .map((seg) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : ''))
+    .join('')
+    .trim();
+  if (!translated) throw new Error('Empty Google single result');
+  return {
+    translated,
+    srcLang: typeof data[2] === 'string' ? data[2] : '',
+    engine: 'google-single',
+  };
+}
+
+async function translateChunkMyMemory(chunk, targetLang) {
+  const url =
+    'https://api.mymemory.translated.net/get' +
+    `?q=${encodeURIComponent(chunk)}&langpair=${encodeURIComponent(`autodetect|${targetLang}`)}`;
+  const res = await fetchWithTimeout(url);
+  if (!res.ok) throw new Error(`MyMemory HTTP ${res.status}`);
+  const data = await res.json();
+  if (Number(data?.responseStatus) !== 200 || data?.quotaFinished) {
+    throw new Error(`MyMemory status ${data?.responseStatus}`);
+  }
+  const translated = data?.responseData?.translatedText?.trim();
+  if (!translated || /MYMEMORY WARNING/i.test(translated)) {
+    throw new Error('Invalid MyMemory result');
+  }
+  return translated;
+}
+
+async function translateMyMemory(text, targetLang) {
+  const chunks = splitForMyMemory(text, 450, 3);
+  const parts = [];
+  for (const chunk of chunks) {
+    parts.push(await translateChunkMyMemory(chunk, targetLang));
+  }
+  return { translated: parts.join(' ').trim(), srcLang: '', engine: 'mymemory' };
+}
+
+async function translateSingleFallback(maskedText, targetLang) {
+  try {
+    return await translateSingleGoogle(maskedText, targetLang);
+  } catch {
+    return await translateMyMemory(maskedText, targetLang);
+  }
+}
+
+async function translateBatch(rawTexts, options = {}) {
+  await ensureSessionCache();
+  const list = Array.isArray(rawTexts)
+    ? rawTexts.slice(0, MAX_BATCH_INPUT).map((t) => String(t || '').trim().slice(0, MAX_INPUT_CHARS))
+    : [];
+  if (list.length === 0) return [];
+
+  const rawLang = typeof options.targetLang === 'string' ? options.targetLang.trim() : '';
+  const targetLang = TARGET_LANG_RE.test(rawLang) ? rawLang : DEFAULT_TARGET_LANG;
+  const maskPii = options.maskPii !== undefined ? Boolean(options.maskPii) : DEFAULT_MASK_PII;
+
+  const out = new Array(list.length).fill(null);
+  const missByKey = new Map();
+  const waitPromises = [];
+
+  for (let i = 0; i < list.length; i++) {
+    const text = list[i];
+    if (!text) {
+      out[i] = { translated: '', srcLang: '', engine: 'none' };
+      continue;
+    }
+    // Mask BEFORE computing cacheKey so original PII never enters memCache or storage.session.
+    const maskedInfo = maskPii ? maskSensitive(text) : { masked: text, entries: [] };
+    const key = cacheKey(maskedInfo.masked, targetLang, maskPii);
+    if (memCache.has(key)) {
+      const hit = memCache.get(key);
+      const translated = maskPii ? restoreSensitive(hit.translated, maskedInfo.entries) : hit.translated;
+      out[i] = { ...hit, translated, engine: 'cache' };
+      continue;
+    }
+    if (inFlight.has(key)) {
+      const p = inFlight.get(key);
+      const entriesForCaller = maskedInfo.entries;
+      waitPromises.push(
+        (async () => {
+          const base = await p;
+          const translated = maskPii ? restoreSensitive(base.translated, entriesForCaller) : base.translated;
+          out[i] = { ...base, translated };
+        })()
+      );
+      continue;
+    }
+    if (!missByKey.has(key)) {
+      let resolveFn;
+      let rejectFn;
+      const promise = new Promise((res, rej) => {
+        resolveFn = res;
+        rejectFn = rej;
+      });
+      // Prevent UnhandledPromiseRejection in MV3 SW when nobody else awaits this inFlight key.
+      promise.catch(() => {});
+      inFlight.set(key, promise);
+      missByKey.set(key, {
+        key,
+        masked: maskedInfo.masked,
+        callers: [{ idx: i, entries: maskedInfo.entries }],
+        promise,
+        resolveFn,
+        rejectFn,
+      });
+    } else {
+      missByKey.get(key).callers.push({ idx: i, entries: maskedInfo.entries });
+    }
+  }
+
+  const misses = Array.from(missByKey.values());
+  if (misses.length > 0) {
+    try {
+      const batchRes = await translateBatchGoogle(
+        misses.map((m) => m.masked),
+        targetLang
+      );
+      for (let k = 0; k < misses.length; k++) {
+        const m = misses[k];
+        const raw = batchRes[k];
+        const cachedTranslated = String(raw?.translated || '').trim();
+        if (!cachedTranslated) {
+          throw new Error('Empty batch entry');
+        }
+        const value = { translated: cachedTranslated, srcLang: raw.srcLang, engine: 'google-batch' };
+        setCache(m.key, value);
+        inFlight.delete(m.key);
+        m.resolveFn(value);
+        for (const caller of m.callers) {
+          const translated = maskPii
+            ? restoreSensitive(cachedTranslated, caller.entries)
+            : cachedTranslated;
+          out[caller.idx] = { ...value, translated };
+        }
+      }
+    } catch {
+      let lastErr = null;
+      for (const m of misses) {
+        if (!inFlight.has(m.key)) continue;
+        try {
+          const fb = await translateSingleFallback(m.masked, targetLang);
+          const value = { translated: fb.translated, srcLang: fb.srcLang, engine: fb.engine };
+          setCache(m.key, value);
+          inFlight.delete(m.key);
+          m.resolveFn(value);
+          for (const caller of m.callers) {
+            const translated = maskPii
+              ? restoreSensitive(fb.translated, caller.entries)
+              : fb.translated;
+            out[caller.idx] = { ...value, translated };
+          }
+        } catch (err) {
+          lastErr = err;
+          inFlight.delete(m.key);
+          m.rejectFn(err);
+        }
+      }
+      if (lastErr && out.some((item) => !item)) {
+        await Promise.allSettled(waitPromises);
+        throw lastErr;
+      }
+    }
+  }
+
+  if (waitPromises.length > 0) {
+    await Promise.all(waitPromises);
+  }
+  return out;
+}
+
+async function setTabBadge(tabId, active) {
+  if (!tabId || typeof chrome === 'undefined' || !chrome.action?.setBadgeText) return;
+  try {
+    await chrome.action.setBadgeText({ tabId, text: active ? 'ON' : '' });
+    if (active) {
+      await chrome.action.setBadgeBackgroundColor({ tabId, color: '#0f766e' });
+    }
+  } catch {
+    // Ignore closed tabs
+  }
+}
+
+if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (!message || !message.type) return;
+
+    if (message.type === 'TRANSLATE_BATCH') {
+      (async () => {
+        try {
+          const results = await translateBatch(message.texts, {
+            targetLang: message.targetLang,
+            maskPii: message.maskPii,
+          });
+          sendResponse({ ok: true, results });
+        } catch (err) {
+          sendResponse({ ok: false, error: err?.message || 'Batch translate failed' });
+        }
+      })();
+      return true;
+    }
+
+    if (message.type === 'TRANSLATE_TEXT') {
+      (async () => {
+        try {
+          const [res] = await translateBatch([message.text], {
+            targetLang: message.targetLang,
+            maskPii: message.maskPii,
+          });
+          sendResponse({ ok: true, ...res });
+        } catch (err) {
+          sendResponse({ ok: false, error: err?.message || 'Translate failed' });
+        }
+      })();
+      return true;
+    }
+
+    if (message.type === 'SET_BADGE') {
+      (async () => {
+        await setTabBadge(sender?.tab?.id, Boolean(message.active));
+        sendResponse({ ok: true });
+      })();
+      return true;
+    }
+  });
+
+  if (chrome.commands?.onCommand) {
+    chrome.commands.onCommand.addListener(async (command) => {
+      if (command !== 'toggle-page-translate') return;
+      try {
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (!tab?.id) return;
+        const res = await chrome.tabs.sendMessage(tab.id, { type: 'TOGGLE_PAGE_TRANSLATE' });
+        await setTabBadge(tab.id, Boolean(res?.active));
+      } catch {
+        // Ignore restricted pages (chrome://, Web Store)
+      }
+    });
+  }
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {
+    maskSensitive,
+    restoreSensitive,
+    splitForMyMemory,
+    parseGoogleBatchResponse,
+    translateBatch,
+    memCache,
+  };
+}

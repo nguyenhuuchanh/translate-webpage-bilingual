@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bilingual Study Translator</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <main class="app">
+    <header class="header">
+      <img src="icons/icon48.png" alt="Logo" class="logo" />
+      <div>
+        <h1>Bilingual Study <span class="ver">v2</span></h1>
+        <p class="subtitle">Dịch song ngữ siêu nhẹ &amp; sổ từ</p>
+      </div>
+    </header>
+
+    <nav class="tabs">
+      <button type="button" id="tab-translate" class="tab active">Dịch trang</button>
+      <button type="button" id="tab-vocab" class="tab">Sổ từ (<span id="vocab-count">0</span>)</button>
+    </nav>
+
+    <section id="panel-translate" class="panel">
+      <button type="button" id="btn-toggle-page" class="primary-btn">
+        Dịch trang này (Alt + T)
+      </button>
+      <p id="page-msg" class="hint-msg"></p>
+
+      <div class="setting-row">
+        <label for="select-mode">Kiểu hiển thị</label>
+        <select id="select-mode">
+          <option value="bilingual">Song ngữ (gốc + dịch)</option>
+          <option value="translated-only">Chỉ hiện tiếng Việt</option>
+        </select>
+      </div>
+
+      <label class="switch-row" for="toggle-selection">
+        <span>Hiện nút Dịch khi bôi đen</span>
+        <input type="checkbox" id="toggle-selection" checked />
+      </label>
+
+      <label class="switch-row" for="toggle-mask">
+        <span>Che email &amp; API key trước khi dịch</span>
+        <input type="checkbox" id="toggle-mask" checked />
+      </label>
+
+      <p class="footer-note">Mẹo: giữ <strong>Alt + bôi đen</strong> để dịch ngay. Gom lô 12 đoạn/request, bảo vệ mã <code>&lt;code&gt;</code>, 0 CSS nền khi tắt.</p>
+    </section>
+
+    <section id="panel-vocab" class="panel hidden">
+      <div class="vocab-toolbar">
+        <button type="button" id="btn-export-csv" class="small-btn">Xuất CSV</button>
+        <button type="button" id="btn-clear-vocab" class="small-btn danger">Xóa hết</button>
+      </div>
+      <ul id="vocab-list" class="vocab-list"></ul>
+      <p id="vocab-empty" class="empty-note">Chưa có từ nào. Bôi đen từ tiếng Anh rồi bấm "Lưu".</p>
+    </section>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>
