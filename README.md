@@ -17,8 +17,19 @@ Tiện ích Chrome (Manifest V3) dịch song ngữ nhẹ nhàng, hỗ trợ bôi
 3. Chọn **Tải tiện ích đã giải nén** → chọn thư mục chứa `manifest.json`.
 4. Tải lại (`F5`) các tab đang mở.
 
-## Quyền truy cập & mạng
+## Quyền truy cập & quyền riêng tư
 
-Tiện ích chỉ gọi dịch vụ dịch khi người dùng chủ động bật dịch hoặc bấm tra từ (`translate.googleapis.com`, dự phòng `api.mymemory.translated.net`). Dữ liệu sổ từ lưu cục bộ trong trình duyệt.
+- **Dữ liệu được gửi đi khi dịch:** Tiện ích chỉ gửi **đoạn văn bản cần dịch** ra ngoài khi người dùng chủ động bật dịch cả trang (`Alt + T` / popup) hoặc bấm tra từ đã bôi đen. Hai dịch vụ bên thứ ba được gọi là:
+  - **Google Translate** (`https://translate.googleapis.com/*`) — dịch vụ chính.
+  - **MyMemory** (`https://api.mymemory.translated.net/*`) — dịch vụ dự phòng khi dịch vụ chính lỗi.
+- **Tự che thông tin nhạy cảm cục bộ:** Mặc định tiện ích bật chế độ che tự động (`maskPii: true`, có thể bật/tắt trong popup) để thay thế tạm email, một số mẫu khóa/API key phổ biến, chuỗi `Bearer`/JWT và dãy 16 chữ số dạng số thẻ **ngay trên máy trước khi gửi dịch**. Vì việc nhận diện chỉ dựa trên mẫu phổ biến, bạn không nên dùng tính năng dịch trên tài liệu mật hoặc thông tin nhạy cảm.
+- **Dữ liệu lưu trên máy:** Sổ từ vựng (tối đa 300 mục) và cài đặt lưu trong `chrome.storage.local`; bộ nhớ đệm bản dịch tạm thời lưu trong `chrome.storage.session` (tự xóa khi đóng trình duyệt). Tiện ích không có máy chủ riêng và không gửi sổ từ ra ngoài.
+- **Phạm vi hoạt động (`http://*/*`, `https://*/*`):** Cần quyền chạy trên mọi trang để hiển thị bản dịch song ngữ và thẻ tra từ trên trang người dùng đang đọc; không tự gửi yêu cầu dịch nếu bạn chưa thao tác.
+
+> Lưu ý khi đăng lên Chrome Web Store: do tiện ích có quyền chạy trên mọi trang và gửi văn bản cần dịch tới dịch vụ bên thứ ba, bạn sẽ cần giải trình rõ các quyền này và đính kèm chính sách riêng tư (privacy policy).
 
 Xem thêm [HUONG_DAN_SU_DUNG.txt](./HUONG_DAN_SU_DUNG.txt).
+
+## Giấy phép
+
+Phát hành theo giấy phép [MIT](./LICENSE).
