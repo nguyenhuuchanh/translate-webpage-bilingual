@@ -2,6 +2,16 @@
 
 Tiện ích Chrome (Manifest V3) dịch song ngữ nhẹ nhàng, hỗ trợ bôi đen tra từ, bảo vệ đoạn mã nguồn/vùng nhập liệu và lưu sổ từ vựng cá nhân.
 
+## Giao diện thực tế
+
+![Bản dịch song ngữ trên trang bài học mẫu](docs/images/bilingual-demo.png)
+
+<p align="center">
+  <img src="docs/images/popup-translate.png" alt="Popup Bilingual Study Translator" width="320" />
+</p>
+
+*Ảnh chụp trực tiếp từ tiện ích chạy trong Chrome (phần dịch minh họa chạy bằng phản hồi cục bộ trên bài viết mẫu sạch, giữ nguyên `kbd`, `code` và ô nhập liệu).*
+
 ## What it does
 
 - Displays a bilingual webpage view (original + translation) or translated-only view (`Alt + T`) without reparenting original DOM nodes.
