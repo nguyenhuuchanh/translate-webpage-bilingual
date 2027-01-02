@@ -14,21 +14,20 @@ Tiện ích Chrome (Manifest V3) dịch song ngữ nhẹ nhàng, hỗ trợ bôi
 
 ## What it does
 
-- Displays a bilingual webpage view (original + translation) or translated-only view (`Alt + T`) without reparenting original DOM nodes.
-- Provides selected-text translation with pronunciation, copy, and a local study vocabulary list (up to 300 entries, CSV export).
-- Masks common sensitive patterns locally (emails, common API-key/token formats, `Bearer`/JWT, Luhn 13–19 digit card numbers, phone numbers, inline `password=...`) before sending text to be translated.
-- Uses **Google Translate** as the primary service and **optional MyMemory** fallback (disabled by default; only enabled when you turn it on in the popup).
+- Displays a bilingual webpage view or translated-only view (`Alt + T`) with 5 block styles (including wavy underline and blur-to-reveal).
+- Floating right-edge orb (one-click page toggle, draggable vertically), upgraded selection card (pin, drag, slow TTS, shimmer loading), and `Alt + I` in-input translation.
+- 3D flip Flashcards with 3-button SRS recall, SVG Streak badge, and local vocabulary list (up to 300 entries, hardened CSV export).
+- Hardened local PII masking (`password`/`token`/URL params up to 4096 chars, CCCD, VN phones, PEM, API keys, private IPv4, Luhn cards) and strict `Alt + I` guards on sensitive inputs/pages.
 
 **Search terms:** translate webpage bilingual, bilingual translator Chrome extension, selection translator.
 
-## Tính năng & bản vá chính (v2.0.1)
+## Tính năng & bản vá chính (v4.0.1)
 
-- Dịch song ngữ cả trang hoặc chỉ hiện tiếng Việt (`Alt + T` để bật/tắt nhanh, `minimum_chrome_version: "105"`).
-- **Không di chuyển nút DOM gốc** khi dịch: an toàn hơn cho ứng dụng React/SPA, giữ nguyên chiều rộng bố cục `flex` và màu liên kết.
-- **Bảo vệ biểu mẫu & bản nháp:** bỏ qua mọi khối chứa `input`/`button`/`select`/`textarea`/`form` và vùng đang soạn thảo (`contenteditable`), giữ nguyên nút mật khẩu/đăng nhập/liên kết ở chế độ chỉ tiếng Việt.
-- Tôn trọng `translate="no"` / `.notranslate`; giữ nguyên nội dung trong `<code>`, `<kbd>`, `<samp>`, `<var>` thay vì xóa mất; tự dịch lại khi nội dung trang thay đổi (ví dụ bộ đếm `0 → 1`).
-- Khi gặp lỗi giới hạn tốc độ `HTTP 429`, dừng ngay sau **1 yêu cầu**, tự giãn cách `15–60s` và báo bằng thông báo trong Shadow DOM đóng (`mode: 'closed'`).
-- Sổ từ vựng tối đa 300 mục: thêm xác nhận 2 bước khi bấm **Xóa hết**, báo khi đầy thay vì tự xóa từ cũ, và xuất CSV an toàn cho Excel.
+- **Viên bi nổi cạnh phải** (ẩn một nửa, rê chuột trượt ra, kéo thả dọc), **5 kiểu khung** (mặc định Viền xanh, thêm gạch lượn sóng & làm mờ để tự đoán nghĩa), thẻ tra từ có ghim/kéo thả/đọc chậm trong Shadow DOM đóng (`ui-widgets.js`).
+- **Dịch trong ô nhập liệu (`Alt + I`) đã gia cố bảo mật:** tự chặn ô `autocomplete` nhạy cảm (mật khẩu, OTP, thẻ), `inputmode` số/email/SĐT, tên/nhãn nhạy cảm (`pass`, `otp`, `cvv`, `cccd`, `api key`...), `<form>` có ô mật khẩu và các trang đăng nhập/ngân hàng/mạng nội bộ; chống ghi đè mất chữ khi đang gõ dở.
+- **Bộ che thông tin nhạy cảm (`maskSensitive`) nâng cấp:** nới giới hạn lên `4096` ký tự kèm tham số URL, bổ sung CCCD 12 số, số bàn VN, `+84 (0)...`, khóa `Basic`/`sk_live_`/`ghs_`/`glpat-`/`hf_`/`ASIA`, khóa PEM, IP nội bộ, thẻ Luhn có dấu `.`/`\u00A0` và mã giữ chỗ ngẫu nhiên chống trùng lắp.
+- **Flashcard lật 3D** kèm 3 nút ôn tập lặp lại ngắt quãng (SRS), huy hiệu chuỗi ngày học SVG và xuất CSV an toàn (thoát cả công thức có khoảng trắng/`\n` đầu ô).
+- Giữ nguyên không di chuyển DOM gốc, tôn trọng `translate="no"`/`<code>`/`<kbd>`, giãn cách tự động khi gặp `HTTP 429` và tắt mặc định MyMemory dự phòng.
 
 ## Cài đặt
 

@@ -3,14 +3,18 @@
   if (window.__BST_LOADED__) return;
   window.__BST_LOADED__ = true;
 
+  const ui = window.__BST_UI__;
   const PAGE_STYLE_ID = 'bst-page-style';
   const SHADOW_HOST_ID = 'bst-shadow-host';
   const ATTR_STATE = 'data-bst';
   const ATTR_SRC = 'data-bst-src';
+  const ATTR_SINGLE = 'data-bst-single';
   const BLOCK_CLS = 'bst-block';
   const HOST_CLS = 'bst-host';
   const FLEX_HOST_CLS = 'bst-flex-host';
   const KEEP_BI_CLS = 'bst-keep-bilingual';
+  const HOVER_PREVIEW_CLS = 'bst-hover-preview';
+  const REVEALED_CLS = 'bst-revealed';
 
   const TARGET_SELECTOR = 'p, h1, h2, h3, h4, h5, h6, li, blockquote, figcaption, td, th, div';
   const BLOCK_DESCENDANTS =
@@ -23,17 +27,31 @@
     'SVG', 'MATH', 'CANVAS', 'IFRAME', 'TEXTAREA', 'INPUT', 'SELECT', 'OPTION',
     'BUTTON', 'NAV', 'FOOTER', 'FORM',
   ]);
+  const ALLOWED_INPUT_TYPES = new Set(['text', 'search']);
+  const BLOCKED_AUTOCOMPLETE_RE = /\b(?:current-password|new-password|one-time-code|cc-|email|tel|username)\b/i;
+  const BLOCKED_INPUTMODE_RE = /^(?:numeric|decimal|tel|email)$/i;
+  const SENSITIVE_FIELD_RE = /(?:pass(?:word|wd)?|pwd|\botp\b|2fa|mfa|\bpin\b|cvv|cvc|csc|\bcard\b|cccd|cmnd|\bssn\b|token|secret|api[ _-]?key|private[ _-]?key|\bseed\b|mnemonic|recovery)/i;
+  const SENSITIVE_HOST_RE = /(?:^|\.)(?:localhost|local)$|(?:^|[.-])(?:ibank|ebanking|internetbanking|onlinebanking|login|signin|auth|checkout|payment)(?:[.-]|$)/i;
+  const PRIVATE_IPV4_RE = /^(?:127(?:\.\d{1,3}){3}|10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2})$/;
   const MAX_BATCH_ITEMS = 12;
   const MAX_BATCH_CHARS = 3200;
   const BATCH_WAIT_MS = 75;
   const MAX_CONCURRENT_BATCHES = 2;
   const MAX_VOCAB_ITEMS = 300;
+  const MAX_INPUT_TR_CHARS = 1500;
 
-  // N1 & N2: Zero DOM reparenting! Original child nodes stay untouched in place.
-  // In translated-only mode, non-link hosts hide original inline text via CSS only.
+  // Zero DOM reparenting: original child nodes remain untouched in place.
   const PAGE_CSS = [
     `.${BLOCK_CLS}{display:block;margin-top:4px;margin-bottom:2px;padding:3px 8px;border-left:2.5px solid #14b8a6;background:color-mix(in srgb,#14b8a6 9%,transparent);border-radius:0 6px 6px 0;font-size:.94em;line-height:1.5;color:inherit;opacity:.92;box-sizing:border-box}`,
-    `.${BLOCK_CLS}.bst-loading{opacity:.52;font-style:italic}`,
+    `html.bst-style-soft .${BLOCK_CLS}{border-left:none;border-radius:8px;padding:4px 10px;background:color-mix(in srgb,#14b8a6 11%,transparent);opacity:.92}`,
+    `html.bst-style-underline .${BLOCK_CLS}{border-left:none;background:transparent;border-radius:0;padding:2px 0;border-bottom:1.5px dashed color-mix(in srgb,#14b8a6 58%,transparent);opacity:.92}`,
+    `html.bst-style-wavy .${BLOCK_CLS}{border-left:none;background:transparent;border-radius:0;padding:2px 0 5px;line-height:1.6;text-decoration:underline wavy #14b8a6;text-decoration-color:color-mix(in srgb,#14b8a6 72%,transparent);text-decoration-thickness:1.5px;text-underline-offset:4px;opacity:.94}`,
+    `html.bst-style-blur .${BLOCK_CLS}{border-left-color:#38bdf8;filter:blur(4.2px);cursor:pointer;user-select:none;transition:filter 180ms ease,opacity 180ms ease}`,
+    `html.bst-style-blur .${BLOCK_CLS}:hover,html.bst-style-blur .${BLOCK_CLS}:focus-within,html.bst-style-blur .${BLOCK_CLS}.${REVEALED_CLS}{filter:none;user-select:text;opacity:.96}`,
+    `.bst-hover-preview{outline:1.5px dashed #14b8a6!important;outline-offset:2px!important;border-radius:4px!important}`,
+    `.${BLOCK_CLS}.bst-loading{min-height:18px;width:72%;max-width:340px;padding:0;border-radius:6px;border-left-color:color-mix(in srgb,#14b8a6 45%,transparent);background:linear-gradient(90deg,color-mix(in srgb,#14b8a6 10%,transparent) 25%,color-mix(in srgb,#14b8a6 30%,transparent) 50%,color-mix(in srgb,#14b8a6 10%,transparent) 75%);background-size:220% 100%;animation:bst-block-shimmer 1.15s ease-in-out infinite;opacity:.9;filter:none!important}`,
+    '@keyframes bst-block-shimmer{0%{background-position:200% 0}100%{background-position:-20% 0}}',
+    '@media (prefers-reduced-motion: reduce){html.bst-style-blur .bst-block{transition:none!important}.bst-block.bst-loading{animation:none!important;background:color-mix(in srgb,#14b8a6 16%,transparent)!important}}',
     `.${FLEX_HOST_CLS}{flex-wrap:wrap!important}`,
     `.${FLEX_HOST_CLS}>.${BLOCK_CLS}{flex:0 0 100%!important;width:100%!important;max-width:100%!important}`,
     `html.bst-mode-only .${HOST_CLS}:not(.${KEEP_BI_CLS}){font-size:0!important;line-height:0!important;color:transparent!important}`,
@@ -41,30 +59,18 @@
     `html.bst-mode-only .${HOST_CLS}:not(.${KEEP_BI_CLS})>.${BLOCK_CLS}{margin-top:0;font-size:var(--bst-orig-fs,1rem)!important;line-height:var(--bst-orig-lh,1.5)!important;color:var(--bst-orig-color,CanvasText)!important;border-left-color:#38bdf8}`,
   ].join('');
 
-  // S5: !important isolation against hostile author CSS like div:empty{display:none}
-  const SHADOW_CSS = [
-    ':host{all:initial !important;display:block !important;position:fixed !important;top:0 !important;left:0 !important;width:0 !important;height:0 !important;overflow:visible !important;pointer-events:none !important;z-index:2147483647 !important;visibility:visible !important;opacity:1 !important;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif !important}',
-    '.pill{position:fixed;padding:4px 10px;border:1px solid #2dd4bf;border-radius:999px;background:#0f172a;color:#f0fdfa;font-size:12px;font-weight:600;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.38);line-height:1.2;pointer-events:auto}',
-    '.pill:hover{background:#0f766e}',
-    '.card{position:fixed;width:304px;max-width:calc(100vw - 24px);background:#111827;color:#f3f4f6;border:1px solid #334155;border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.46);font-size:13px;overflow:hidden;pointer-events:auto}',
-    '.head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;background:#1e293b;border-bottom:1px solid #334155}',
-    '.src{font-size:11.5px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-    '.acts{display:flex;align-items:center;gap:4px;flex-shrink:0}',
-    '.btn{background:#0f766e;color:#fff;border:none;border-radius:6px;padding:3px 7px;font-size:11px;cursor:pointer}',
-    '.btn:hover:not(:disabled){background:#14b8a6}',
-    '.btn:disabled{opacity:.5;cursor:default}',
-    '.close{background:transparent;color:#94a3b8;border:none;font-size:16px;line-height:1;padding:0 3px;cursor:pointer}',
-    '.close:hover{color:#fff}',
-    '.body{padding:10px 12px;font-size:13.5px;line-height:1.5;color:#f8fafc;word-break:break-word}',
-    '.toast{position:fixed;right:16px;bottom:16px;max-width:320px;padding:8px 12px;border-radius:10px;background:#1e293b;color:#fde68a;border:1px solid rgba(251,191,36,.45);box-shadow:0 10px 26px rgba(0,0,0,.45);font-size:12px;line-height:1.4;pointer-events:auto}',
-  ].join('');
-
   let settings = {
     targetLang: 'vi',
     displayMode: 'bilingual',
+    blockStyle: 'border',
     selectionEnabled: true,
+    hoverTranslateEnabled: true,
+    inputTranslateEnabled: true,
+    fabEnabled: true,
+    fabTopPct: 62,
     maskPii: true,
     allowMyMemory: false,
+    autoTranslateDomains: [],
   };
 
   let pageActive = false;
@@ -76,14 +82,16 @@
   let backoffUntil = 0;
   let lastErrorToastAt = 0;
   const pendingQueue = [];
+  const activeInputTranslates = new WeakSet();
 
-  let shadowHost = null;
-  let shadowRoot = null;
-  let activeUiEl = null;
-  let toastEl = null;
-  let toastTimer = null;
-  let cardToken = 0;
   let mouseupTimer = null;
+  let altHeld = false;
+  let hoverTargetEl = null;
+  let hoverTimer = null;
+
+  function normalizeHost(raw) {
+    return String(raw || '').toLowerCase().replace(/^www\./, '').replace(/\.$/, '').trim();
+  }
 
   const SPEECH_LANG_MAP = {
     en: 'en-US',
@@ -108,11 +116,47 @@
     return new Promise((resolve) => requestAnimationFrame(resolve));
   }
 
+  function showStatusToast(message, tone = 'info', durationMs = 3800) {
+    if (ui?.showToast) ui.showToast(message, tone, durationMs);
+  }
+
+  function syncFabUi() {
+    if (!ui?.syncFab) return;
+    ui.syncFab({
+      enabled: settings.fabEnabled,
+      topPct: settings.fabTopPct,
+      pageActive,
+      displayMode: settings.displayMode,
+    });
+  }
+
+  function applyBlockTabIndices() {
+    const isBlur = settings.blockStyle === 'blur';
+    document.querySelectorAll(`.${BLOCK_CLS}`).forEach((el) => {
+      if (isBlur && !el.classList.contains('bst-loading')) {
+        el.setAttribute('tabindex', '0');
+        el.setAttribute('title', 'Rê chuột hoặc bấm để hiện/ẩn bản dịch');
+      } else {
+        el.removeAttribute('tabindex');
+        el.removeAttribute('title');
+        el.classList.remove(REVEALED_CLS);
+      }
+    });
+  }
+
   function applyModeClass() {
-    document.documentElement?.classList.toggle(
+    const html = document.documentElement;
+    if (!html) return;
+    html.classList.toggle(
       'bst-mode-only',
       pageActive && settings.displayMode === 'translated-only'
     );
+    const st = settings.blockStyle;
+    html.classList.toggle('bst-style-soft', st === 'soft');
+    html.classList.toggle('bst-style-underline', st === 'underline');
+    html.classList.toggle('bst-style-wavy', st === 'wavy');
+    html.classList.toggle('bst-style-blur', st === 'blur');
+    applyBlockTabIndices();
   }
 
   function ensurePageStyle() {
@@ -177,6 +221,217 @@
     );
   }
 
+  function isSensitiveHostForInput(rawHost) {
+    const h = String(rawHost || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+    if (!h) return false;
+    if (h === '::1' || h === 'localhost' || h.endsWith('.local')) return true;
+    if (PRIVATE_IPV4_RE.test(h)) return true;
+    return SENSITIVE_HOST_RE.test(h);
+  }
+
+  function isSensitiveInputAttrs(el) {
+    const ac = String(el.getAttribute?.('autocomplete') || '');
+    if (ac && BLOCKED_AUTOCOMPLETE_RE.test(ac)) return true;
+    const im = String(el.getAttribute?.('inputmode') || '').trim();
+    if (im && BLOCKED_INPUTMODE_RE.test(im)) return true;
+    const meta = [
+      el.getAttribute?.('name'),
+      el.getAttribute?.('id'),
+      el.getAttribute?.('aria-label'),
+      el.getAttribute?.('placeholder'),
+      el.getAttribute?.('data-testid'),
+    ]
+      .filter(Boolean)
+      .join(' ');
+    if (meta && SENSITIVE_FIELD_RE.test(meta)) return true;
+    const form = el.closest?.('form');
+    if (form && form.querySelector?.('input[type="password"]')) return true;
+    return false;
+  }
+
+  function getTranslatableInputTarget(node) {
+    if (!node || node.nodeType !== Node.ELEMENT_NODE) return null;
+    if (node.tagName === 'INPUT') {
+      const inputType = String(node.getAttribute('type') || node.type || 'text').toLowerCase();
+      if (!ALLOWED_INPUT_TYPES.has(inputType)) return null;
+      if (node.readOnly || node.disabled) return null;
+      if (isSensitiveInputAttrs(node)) return { blocked: 'field' };
+      if (isSensitiveHostForInput(location.hostname)) return { blocked: 'host' };
+      return { el: node, kind: 'input' };
+    }
+    if (node.tagName === 'TEXTAREA') {
+      if (node.readOnly || node.disabled) return null;
+      if (isSensitiveInputAttrs(node)) return { blocked: 'field' };
+      if (isSensitiveHostForInput(location.hostname)) return { blocked: 'host' };
+      return { el: node, kind: 'textarea' };
+    }
+    const ceHost = isExplicitContentEditable(node)
+      ? node
+      : node.closest?.('[contenteditable]:not([contenteditable="false"])');
+    if (ceHost && isExplicitContentEditable(ceHost)) {
+      if (isSensitiveInputAttrs(ceHost)) return { blocked: 'field' };
+      if (isSensitiveHostForInput(location.hostname)) return { blocked: 'host' };
+      return { el: ceHost, kind: 'contenteditable' };
+    }
+    return null;
+  }
+
+  function setNativeControlValue(el, value, kind) {
+    const proto = kind === 'textarea' ? window.HTMLTextAreaElement?.prototype : window.HTMLInputElement?.prototype;
+    const setter = proto ? Object.getOwnPropertyDescriptor(proto, 'value')?.set : null;
+    if (setter) setter.call(el, value);
+    else el.value = value;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  async function translateActiveInput(targetInfo) {
+    const { el, kind } = targetInfo;
+    if (!el || activeInputTranslates.has(el)) return;
+
+    let rawText = '';
+    let isPartialSelection = false;
+    let selStart = 0;
+    let selEnd = 0;
+    let savedRange = null;
+
+    if (kind === 'input' || kind === 'textarea') {
+      const fullVal = String(el.value || '');
+      const hasSel =
+        typeof el.selectionStart === 'number' &&
+        typeof el.selectionEnd === 'number' &&
+        el.selectionEnd > el.selectionStart;
+      if (hasSel) {
+        isPartialSelection = true;
+        selStart = el.selectionStart;
+        selEnd = el.selectionEnd;
+        rawText = fullVal.slice(selStart, selEnd);
+      } else {
+        rawText = fullVal;
+      }
+    } else {
+      const sel = window.getSelection?.();
+      if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+        const range = sel.getRangeAt(0);
+        if (el.contains(range.commonAncestorContainer)) {
+          isPartialSelection = true;
+          savedRange = range.cloneRange();
+          rawText = sel.toString();
+        }
+      }
+      if (!isPartialSelection) {
+        rawText = el.innerText || el.textContent || '';
+      }
+    }
+
+    const trimmed = String(rawText || '').trim();
+    if (trimmed.length < 2) {
+      showStatusToast('Nhập hoặc bôi đen ít nhất 2 ký tự trước khi bấm Alt+I.', 'warn', 2800);
+      return;
+    }
+    if (trimmed.length > MAX_INPUT_TR_CHARS) {
+      showStatusToast('Nội dung ô nhập quá dài (tối đa 1.500 ký tự).', 'warn', 3200);
+      return;
+    }
+
+    if (Date.now() < backoffUntil) {
+      const remSec = Math.max(1, Math.ceil((backoffUntil - Date.now()) / 1000));
+      showStatusToast(`Máy chủ dịch đang tạm nghỉ (HTTP 429). Chờ ${remSec} giây.`, 'warn', 3600);
+      return;
+    }
+
+    const effectiveTarget = looksVietnamese(trimmed) ? 'en' : settings.targetLang;
+    const origSnapshot = kind === 'contenteditable' ? String(el.textContent || '') : String(el.value || '');
+    activeInputTranslates.add(el);
+    try {
+      const res = await sendRuntimeMessage({
+        type: 'TRANSLATE_TEXT',
+        text: trimmed,
+        sourceLang: 'auto',
+        targetLang: effectiveTarget,
+        detailed: false,
+        maskPii: settings.maskPii,
+        allowMyMemory: settings.allowMyMemory,
+      });
+      const translated = String(res.translated || '').trim();
+      if (!translated) {
+        showStatusToast('Không có bản dịch cho nội dung ô nhập.', 'warn', 3000);
+        return;
+      }
+      const curSnapshot = kind === 'contenteditable' ? String(el.textContent || '') : String(el.value || '');
+      if (!el.isConnected || curSnapshot !== origSnapshot) {
+        showStatusToast('Nội dung ô nhập đã thay đổi trong lúc dịch — đã giữ nguyên bản mới.', 'warn', 3200);
+        return;
+      }
+
+      if (kind === 'input' || kind === 'textarea') {
+        const curVal = String(el.value || '');
+        const nextVal = isPartialSelection
+          ? curVal.slice(0, selStart) + translated + curVal.slice(selEnd)
+          : translated;
+        setNativeControlValue(el, nextVal, kind);
+        try {
+          const caret = isPartialSelection ? selStart + translated.length : translated.length;
+          el.setSelectionRange?.(caret, caret);
+        } catch {
+          // Ignore range errors on special input states
+        }
+      } else {
+        el.focus?.();
+        const sel = window.getSelection?.();
+        if (sel) {
+          sel.removeAllRanges();
+          if (savedRange) {
+            sel.addRange(savedRange);
+          } else {
+            const fullRange = document.createRange();
+            fullRange.selectNodeContents(el);
+            sel.addRange(fullRange);
+          }
+        }
+        const beforeText = (el.textContent || '').trim();
+        let applied = false;
+        try {
+          applied = Boolean(document.execCommand?.('insertText', false, translated));
+        } catch {
+          applied = false;
+        }
+        const afterText = (el.textContent || '').trim();
+        if (!applied || (translated && (!afterText || (afterText === beforeText && translated !== beforeText)))) {
+          if (isPartialSelection && sel && sel.rangeCount > 0) {
+            const r = sel.getRangeAt(0);
+            r.deleteContents();
+            r.insertNode(document.createTextNode(translated));
+            r.collapse(false);
+          } else {
+            el.textContent = translated;
+            try {
+              const endRange = document.createRange();
+              endRange.selectNodeContents(el);
+              endRange.collapse(false);
+              sel?.removeAllRanges();
+              sel?.addRange(endRange);
+            } catch {
+              // Ignore selection restore errors
+            }
+          }
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      }
+
+      const srcCode = String(res.srcLang || 'auto').toUpperCase();
+      showStatusToast(`Đã dịch ô nhập (${srcCode} → ${effectiveTarget.toUpperCase()})`, 'info', 2600);
+    } catch (err) {
+      const is429 = err?.status === 429 || /429|giới hạn tốc độ/i.test(err?.message || '');
+      if (is429) {
+        const waitMs = Math.max(5000, Number(err?.retryAfterMs) || 15000);
+        backoffUntil = Date.now() + waitMs;
+      }
+      showStatusToast(err?.message || 'Không dịch được ô nhập lúc này.', 'error', 3600);
+    } finally {
+      activeInputTranslates.delete(el);
+    }
+  }
+
   function hasDirectNonEmptyText(el) {
     for (const child of el.childNodes) {
       if (child.nodeType === Node.TEXT_NODE && child.nodeValue && child.nodeValue.trim().length > 0) {
@@ -205,7 +460,6 @@
       cur = cur.parentElement;
     }
 
-    // N2 & N3: Never touch any block that CONTAINS form inputs, buttons, or contenteditable drafts!
     if (el.querySelector(INTERACTIVE_FORM_DESCENDANTS)) {
       return true;
     }
@@ -224,23 +478,26 @@
     return Boolean(matches && matches.length >= Math.max(3, text.length * 0.08));
   }
 
-  // S2: Preserve inline <code>, <kbd>, <samp>, <var>, and inline [translate="no"]/.notranslate tokens!
   function extractWithCodeMask(el) {
     const clone = el.cloneNode(true);
     clone.querySelectorAll(`.${BLOCK_CLS}, pre, script, style, svg, math, noscript`).forEach((n) => n.remove());
     const plain = (clone.textContent || '').replace(/\s+/g, ' ').trim();
     const codeEntries = [];
+    const nonce = Math.random().toString(36).slice(2, 6).toUpperCase().replace(/[^A-Z0-9]/g, 'X') || 'CODE';
     let idx = 1;
 
     const protectedSelector = 'code, kbd, samp, var, [translate="no"], .notranslate';
     clone.querySelectorAll(protectedSelector).forEach((node) => {
-      // Skip nested protected nodes already replaced with their parent
       if (!node.isConnected && !clone.contains(node)) return;
       const value = node.textContent || '';
       if (value.includes('\n') || value.length > 80) {
         node.remove();
       } else if (value.trim()) {
-        const token = `ZXQ82${idx}QZ`;
+        let token = `ZXQ${nonce}${idx}QZ`;
+        while (plain.includes(token)) {
+          idx += 1;
+          token = `ZXQ${nonce}${idx}QZ`;
+        }
         idx += 1;
         codeEntries.push({ token, value });
         node.replaceWith(document.createTextNode(token));
@@ -248,8 +505,9 @@
     });
 
     const text = (clone.textContent || '').replace(/\s+/g, ' ').trim();
+    const tokenPattern = new RegExp(`ZXQ${nonce}\\d+QZ`, 'g');
     const nonTokenLetters = text
-      .replace(/ZXQ82\d+QZ/g, '')
+      .replace(tokenPattern, '')
       .replace(/[^A-Za-z\u00C0-\u024F\u0400-\u04FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]+/g, '');
     if (nonTokenLetters.length < 2) {
       return { text: '', plain: '', codeEntries: [] };
@@ -271,7 +529,8 @@
     el.querySelectorAll(`:scope > .${BLOCK_CLS}`).forEach((b) => b.remove());
     el.removeAttribute(ATTR_STATE);
     el.removeAttribute(ATTR_SRC);
-    el.classList.remove(HOST_CLS, FLEX_HOST_CLS, KEEP_BI_CLS);
+    el.removeAttribute(ATTR_SINGLE);
+    el.classList.remove(HOST_CLS, FLEX_HOST_CLS, KEEP_BI_CLS, HOVER_PREVIEW_CLS);
     el.style.removeProperty('--bst-orig-fs');
     el.style.removeProperty('--bst-orig-lh');
     el.style.removeProperty('--bst-orig-color');
@@ -291,6 +550,30 @@
     if (el.querySelector('a')) {
       el.classList.add(KEEP_BI_CLS);
     }
+  }
+
+  function makeLoadingBlock() {
+    const block = document.createElement('span');
+    block.className = `${BLOCK_CLS} bst-loading`;
+    block.setAttribute('translate', 'no');
+    block.setAttribute('aria-label', 'Đang dịch');
+    block.setAttribute('aria-busy', 'true');
+    return block;
+  }
+
+  function finalizeBlock(el, block, restored, plain, isSingle = false) {
+    block.classList.remove('bst-loading');
+    block.removeAttribute('aria-busy');
+    block.removeAttribute('aria-label');
+    block.textContent = restored;
+    if (settings.blockStyle === 'blur') {
+      block.setAttribute('tabindex', '0');
+      block.setAttribute('title', 'Rê chuột hoặc bấm để hiện/ẩn bản dịch');
+    }
+    el.setAttribute(ATTR_STATE, 'done');
+    el.setAttribute(ATTR_SRC, plain);
+    if (isSingle) el.setAttribute(ATTR_SINGLE, '1');
+    el.classList.add(HOST_CLS);
   }
 
   function scheduleFlush(delayMs = BATCH_WAIT_MS) {
@@ -341,10 +624,7 @@
       if (!item.el.isConnected || isSkippable(item.el)) continue;
       prepareHostTypography(item.el);
       item.el.setAttribute(ATTR_STATE, 'loading');
-      const block = document.createElement('span');
-      block.className = `${BLOCK_CLS} bst-loading`;
-      block.setAttribute('translate', 'no');
-      block.textContent = 'Đang dịch...';
+      const block = makeLoadingBlock();
       item.el.appendChild(block);
       item.block = block;
     }
@@ -371,11 +651,7 @@
         const restored = restoreCodeMask(entry?.translated || '', item.codeEntries).trim();
         const sameLang = entry?.srcLang && entry.srcLang.toLowerCase() === settings.targetLang.toLowerCase();
         if (restored && !sameLang && restored.toLowerCase() !== item.plain.toLowerCase()) {
-          block.classList.remove('bst-loading');
-          block.textContent = restored;
-          item.el.setAttribute(ATTR_STATE, 'done');
-          item.el.setAttribute(ATTR_SRC, item.plain);
-          item.el.classList.add(HOST_CLS);
+          finalizeBlock(item.el, block, restored, item.plain, false);
         } else {
           clearHostDecoration(item.el);
         }
@@ -389,18 +665,18 @@
         for (let i = batch.length - 1; i >= 0; i--) {
           const item = batch[i];
           clearHostDecoration(item.el);
-          if (item.el.isConnected && !isSkippable(item.el)) {
+          if (pageActive && item.el.isConnected && !isSkippable(item.el)) {
             pendingQueue.unshift({ ...item, block: null });
           }
         }
-        showStatusToast(err.message || 'Máy chủ giới hạn tốc độ (429), tạm nghỉ 15 giây.');
+        showStatusToast(err.message || 'Máy chủ giới hạn tốc độ (429), tạm nghỉ 15 giây.', 'warn', 4200);
       } else {
         for (const item of batch) {
           clearHostDecoration(item.el);
         }
         if (Date.now() - lastErrorToastAt > 10000) {
           lastErrorToastAt = Date.now();
-          showStatusToast(err?.message || 'Không dịch được đoạn văn lúc này.');
+          showStatusToast(err?.message || 'Không dịch được đoạn văn lúc này.', 'error', 4000);
         }
       }
     } finally {
@@ -449,6 +725,7 @@
     ensurePageStyle();
     applyModeClass();
     notifyBadge(true);
+    syncFabUi();
 
     io = new IntersectionObserver(
       (entries) => {
@@ -465,7 +742,6 @@
 
     observeCandidates(document.body);
 
-    // S3: Track both newly added nodes AND dynamic text mutations (e.g. counter 0 -> 1)
     if (document.body && typeof MutationObserver === 'function') {
       const addedRoots = new Set();
       const mutatedHosts = new Set();
@@ -543,10 +819,88 @@
     }
   }
 
+  function clearHoverPreview() {
+    if (hoverTimer) {
+      clearTimeout(hoverTimer);
+      hoverTimer = null;
+    }
+    if (hoverTargetEl) {
+      hoverTargetEl.classList.remove(HOVER_PREVIEW_CLS);
+      hoverTargetEl = null;
+    }
+  }
+
+  function findHoverCandidate(node) {
+    if (!node || node.nodeType !== Node.ELEMENT_NODE) return null;
+    if (node.id === SHADOW_HOST_ID || node.closest?.(`#${SHADOW_HOST_ID}`)) return null;
+    const candidate = node.closest?.(TARGET_SELECTOR);
+    if (!candidate || candidate === document.body || candidate === document.documentElement) return null;
+    if (isSkippable(candidate) || isEditable(candidate)) return null;
+    return candidate;
+  }
+
+  async function translateSingleBlock(el) {
+    if (!el || !el.isConnected || isSkippable(el)) return;
+    if (el.getAttribute(ATTR_STATE) === 'loading') return;
+    if (el.getAttribute(ATTR_STATE) === 'done') return;
+
+    const { text, plain, codeEntries } = extractWithCodeMask(el);
+    if (!text || text.length < 2 || text.length > 2500) return;
+
+    if (Date.now() < backoffUntil) {
+      const remSec = Math.max(1, Math.ceil((backoffUntil - Date.now()) / 1000));
+      showStatusToast(`Máy chủ dịch đang tạm nghỉ (HTTP 429). Vui lòng chờ ${remSec} giây.`, 'warn', 3800);
+      return;
+    }
+
+    ensurePageStyle();
+    applyModeClass();
+    prepareHostTypography(el);
+    el.setAttribute(ATTR_STATE, 'loading');
+    el.setAttribute(ATTR_SINGLE, '1');
+
+    const block = makeLoadingBlock();
+    el.appendChild(block);
+
+    const effectiveTarget =
+      settings.targetLang === 'vi' && looksVietnamese(plain) ? 'en' : settings.targetLang;
+
+    try {
+      const res = await sendRuntimeMessage({
+        type: 'TRANSLATE_BATCH',
+        texts: [text],
+        targetLang: effectiveTarget,
+        maskPii: settings.maskPii,
+        allowMyMemory: settings.allowMyMemory,
+      });
+      if (!block.isConnected || !el.isConnected || isSkippable(el)) {
+        clearHostDecoration(el);
+        return;
+      }
+      const entry = res.results?.[0];
+      const restored = restoreCodeMask(entry?.translated || '', codeEntries).trim();
+      const sameLang = entry?.srcLang && entry.srcLang.toLowerCase() === effectiveTarget.toLowerCase();
+      if (restored && !sameLang && restored.toLowerCase() !== plain.toLowerCase()) {
+        finalizeBlock(el, block, restored, plain, true);
+      } else {
+        clearHostDecoration(el);
+      }
+    } catch (err) {
+      clearHostDecoration(el);
+      const is429 = err?.status === 429 || /429|giới hạn tốc độ/i.test(err?.message || '');
+      if (is429) {
+        const waitMs = Math.max(5000, Number(err?.retryAfterMs) || 15000);
+        backoffUntil = Date.now() + waitMs;
+      }
+      showStatusToast(err?.message || 'Không dịch được đoạn văn lúc này.', 'error', 3800);
+    }
+  }
+
   function stopPageTranslation() {
     pageActive = false;
     pendingQueue.length = 0;
     backoffUntil = 0;
+    clearHoverPreview();
     if (batchTimer) {
       clearTimeout(batchTimer);
       batchTimer = null;
@@ -570,6 +924,7 @@
     removePageStyle();
     applyModeClass();
     notifyBadge(false);
+    syncFabUi();
   }
 
   function togglePageTranslation() {
@@ -578,99 +933,16 @@
     return pageActive;
   }
 
-  // --- Closed Shadow DOM Selection Pill, Card & Toast (S5) ---
-  function applyHostIsolationStyles(el) {
-    const props = [
-      ['display', 'block'],
-      ['position', 'fixed'],
-      ['top', '0px'],
-      ['left', '0px'],
-      ['width', '0px'],
-      ['height', '0px'],
-      ['overflow', 'visible'],
-      ['pointer-events', 'none'],
-      ['z-index', '2147483647'],
-      ['visibility', 'visible'],
-      ['opacity', '1'],
-    ];
-    for (const [k, v] of props) {
-      el.style.setProperty(k, v, 'important');
-    }
-  }
-
-  function ensureShadowRoot() {
-    if (shadowHost && shadowHost.isConnected && shadowRoot) return shadowRoot;
-    shadowHost = document.createElement('div');
-    shadowHost.id = SHADOW_HOST_ID;
-    applyHostIsolationStyles(shadowHost);
-    shadowRoot = shadowHost.attachShadow({ mode: 'closed' });
-    const style = document.createElement('style');
-    style.textContent = SHADOW_CSS;
-    shadowRoot.appendChild(style);
-    (document.body || document.documentElement).appendChild(shadowHost);
-    return shadowRoot;
-  }
-
-  function maybeCleanupShadowHost() {
-    if (!activeUiEl && !toastEl && shadowHost) {
-      shadowHost.remove();
-      shadowHost = null;
-      shadowRoot = null;
-    }
-  }
-
-  function showStatusToast(message) {
-    if (!message) return;
-    const root = ensureShadowRoot();
-    if (toastEl) toastEl.remove();
-    if (toastTimer) clearTimeout(toastTimer);
-    toastEl = document.createElement('div');
-    toastEl.className = 'toast';
-    toastEl.textContent = message;
-    root.appendChild(toastEl);
-    toastTimer = setTimeout(() => {
-      toastTimer = null;
-      if (toastEl) {
-        toastEl.remove();
-        toastEl = null;
-      }
-      maybeCleanupShadowHost();
-    }, 4200);
-  }
-
-  function dismissSelectionUi() {
-    cardToken += 1;
-    if (activeUiEl) {
-      activeUiEl.remove();
-      activeUiEl = null;
-    }
-    maybeCleanupShadowHost();
-  }
-
-  function clampPosition(el, rect) {
-    const w = el.offsetWidth || 64;
-    const h = el.offsetHeight || 32;
-    const left = Math.min(Math.max(10, window.innerWidth - w - 10), Math.max(10, rect.left));
-    let top = rect.bottom + 8;
-    if (top + h > window.innerHeight - 10) {
-      const above = rect.top - h - 8;
-      top = above >= 10 ? above : Math.max(10, window.innerHeight - h - 10);
-    }
-    el.style.left = `${left}px`;
-    el.style.top = `${top}px`;
-  }
-
-  function speakText(text, lang = 'en-US') {
-    if (!window.speechSynthesis) return;
+  function speakText(text, lang = 'en-US', rate = 0.95) {
+    if (!window.speechSynthesis || !text) return;
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
-    u.lang = lang;
-    u.rate = 0.95;
+    u.lang = lang || 'en-US';
+    u.rate = rate;
     window.speechSynthesis.speak(u);
   }
 
-  // S6: Warn clearly when vocabulary reaches 300 items instead of silently dropping old words!
-  async function saveWord(word, meaning, btn, lang = 'en-US') {
+  async function saveWord(word, meaning, btn, lang = 'en-US', phonetic = '') {
     try {
       const res = await chrome.storage.local.get({ vocabList: [] });
       const list = Array.isArray(res.vocabList) ? res.vocabList : [];
@@ -682,142 +954,96 @@
       }
       if (list.length >= MAX_VOCAB_ITEMS) {
         btn.textContent = 'Đầy 300 từ';
-        showStatusToast('Sổ từ đã đạt tối đa 300 từ. Hãy Xuất CSV hoặc xóa bớt trong tiện ích.');
+        showStatusToast('Sổ từ đã đạt tối đa 300 từ. Hãy Xuất CSV hoặc xóa bớt trong tiện ích.', 'warn', 4200);
         return;
       }
+      const nowDate = new Date();
+      const localSavedAt = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}-${String(nowDate.getDate()).padStart(2, '0')}`;
       list.unshift({
         word: word.slice(0, 120),
         meaning: meaning.slice(0, 240),
+        phonetic: String(phonetic || '').slice(0, 100),
         lang,
-        savedAt: new Date().toISOString().slice(0, 10),
+        savedAt: localSavedAt,
+        box: 0,
       });
       await chrome.storage.local.set({ vocabList: list });
-      btn.textContent = 'Đã lưu';
+      btn.textContent = 'Đã lưu ✓';
       btn.disabled = true;
     } catch {
       btn.textContent = 'Lỗi lưu';
     }
   }
 
-  function showSelectionPill(text, rect) {
-    dismissSelectionUi();
-    const root = ensureShadowRoot();
-    const pill = document.createElement('button');
-    pill.type = 'button';
-    pill.className = 'pill';
-    pill.textContent = 'Dịch';
-    pill.title = 'Dịch nhanh (mẹo: giữ Alt khi bôi đen để dịch ngay)';
-    pill.addEventListener('click', (e) => {
-      e.stopPropagation();
-      openTranslationCard(text, rect);
-    });
-    root.appendChild(pill);
-    activeUiEl = pill;
-    clampPosition(pill, rect);
-  }
+  async function openTranslationCard(text, rect, targetLangOverride = '') {
+    if (!ui?.openSelectionCard) return;
+    const effectiveTarget =
+      targetLangOverride ||
+      (settings.targetLang === 'vi' && looksVietnamese(text) ? 'en' : settings.targetLang);
 
-  async function openTranslationCard(text, rect) {
-    dismissSelectionUi();
-    const myToken = cardToken;
-    const root = ensureShadowRoot();
-
-    const card = document.createElement('div');
-    card.className = 'card';
-
-    const head = document.createElement('div');
-    head.className = 'head';
-
-    const src = document.createElement('span');
-    src.className = 'src';
-    src.textContent = text.length > 44 ? `${text.slice(0, 44)}…` : text;
-
-    const acts = document.createElement('div');
-    acts.className = 'acts';
-
-    const speakBtn = document.createElement('button');
-    speakBtn.type = 'button';
-    speakBtn.className = 'btn';
-    speakBtn.textContent = 'Nghe';
-
-    const copyBtn = document.createElement('button');
-    copyBtn.type = 'button';
-    copyBtn.className = 'btn';
-    copyBtn.textContent = 'Chép';
-    copyBtn.disabled = true;
-
-    const saveBtn = document.createElement('button');
-    saveBtn.type = 'button';
-    saveBtn.className = 'btn';
-    saveBtn.textContent = 'Lưu';
-    saveBtn.disabled = true;
-
-    const closeBtn = document.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.className = 'close';
-    closeBtn.textContent = '×';
-    closeBtn.setAttribute('aria-label', 'Đóng');
-
-    const body = document.createElement('div');
-    body.className = 'body';
-    body.textContent = 'Đang dịch...';
-
-    acts.append(speakBtn, copyBtn, saveBtn, closeBtn);
-    head.append(src, acts);
-    card.append(head, body);
-
-    let detectedLang = 'en-US';
-    speakBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      speakText(text, detectedLang);
-    });
-    closeBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      dismissSelectionUi();
-    });
-
-    root.appendChild(card);
-    activeUiEl = card;
-    clampPosition(card, rect);
-
+    const cardCtrl = ui.openSelectionCard({ text, rect, effectiveTarget });
     try {
       const res = await sendRuntimeMessage({
         type: 'TRANSLATE_TEXT',
         text,
-        targetLang: settings.targetLang,
+        sourceLang: 'auto',
+        targetLang: effectiveTarget,
+        detailed: true,
         maskPii: settings.maskPii,
         allowMyMemory: settings.allowMyMemory,
       });
-      if (myToken !== cardToken) return;
-      detectedLang = mapSpeechLang(res.srcLang);
-      const translated = res.translated || '';
-      body.textContent = translated || 'Không có bản dịch.';
-      copyBtn.disabled = !translated;
-      saveBtn.disabled = !translated;
-      clampPosition(card, rect);
-
-      copyBtn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        try {
-          await navigator.clipboard.writeText(translated);
-          copyBtn.textContent = 'Đã chép';
-        } catch {
-          copyBtn.textContent = 'Lỗi';
-        }
-      });
-      saveBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        saveWord(text, translated, saveBtn, detectedLang);
+      if (!cardCtrl.isCurrent()) return;
+      const srcCode = (res.srcLang || (effectiveTarget === 'en' ? 'vi' : 'auto')).toUpperCase();
+      cardCtrl.setResult({
+        srcCode,
+        dstCode: effectiveTarget.toUpperCase(),
+        detectedLang: mapSpeechLang(res.srcLang || (effectiveTarget === 'en' ? 'vi' : 'en')),
+        translated: res.translated || '',
+        phonetic: String(res.phonetic || '').trim(),
+        dict: Array.isArray(res.dict) ? res.dict : [],
       });
     } catch (err) {
-      if (myToken !== cardToken) return;
-      body.textContent = err?.message || 'Không dịch được lúc này, thử lại sau.';
-      clampPosition(card, rect);
+      if (!cardCtrl.isCurrent()) return;
+      cardCtrl.setError(err?.message || 'Không dịch được lúc này, thử lại sau.');
     }
+  }
+
+  if (ui?.init) {
+    ui.init({
+      onTogglePage: () => togglePageTranslation(),
+      onToggleDisplayMode: async () => {
+        const next = settings.displayMode === 'translated-only' ? 'bilingual' : 'translated-only';
+        settings.displayMode = next;
+        applyModeClass();
+        syncFabUi();
+        try {
+          await chrome.storage.local.set({ displayMode: next });
+        } catch {
+          // Ignore write errors
+        }
+        showStatusToast(
+          next === 'translated-only' ? 'Đã chuyển sang: Chỉ bản dịch' : 'Đã chuyển sang: Song ngữ',
+          'info',
+          2200
+        );
+      },
+      onFabTopChange: async (pct) => {
+        const clamped = Math.min(88, Math.max(12, Number(pct) || 62));
+        settings.fabTopPct = clamped;
+        try {
+          await chrome.storage.local.set({ fabTopPct: clamped });
+        } catch {
+          // Ignore write errors
+        }
+      },
+      onSpeak: (text, lang, rate) => speakText(text, lang, rate),
+      onSaveWord: (word, meaning, btn, lang, phonetic) => saveWord(word, meaning, btn, lang, phonetic),
+    });
   }
 
   document.addEventListener('mouseup', (e) => {
     if (!settings.selectionEnabled) return;
-    if (shadowHost && (e.target === shadowHost || e.composedPath().includes(shadowHost))) return;
+    if (ui?.isEventInside?.(e)) return;
     if (isEditable(e.target) || isEditable(document.activeElement)) return;
     const instant = Boolean(e.altKey);
 
@@ -827,8 +1053,7 @@
       if (!settings.selectionEnabled) return;
       const sel = window.getSelection();
       const text = (sel ? sel.toString() : '').replace(/\s+/g, ' ').trim();
-      if (!text || text.length < 2 || text.length > 350) return;
-      if (settings.targetLang === 'vi' && looksVietnamese(text)) return;
+      if (!text || text.length < 2 || text.length > 1200) return;
       if (!sel || sel.rangeCount === 0) return;
       const range = sel.getRangeAt(0);
       const commonEl =
@@ -838,20 +1063,132 @@
       if (isEditable(commonEl)) return;
       const rect = range.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) return;
-      if (instant) openTranslationCard(text, rect);
-      else showSelectionPill(text, rect);
+      const targetOverride =
+        settings.targetLang === 'vi' && looksVietnamese(text) ? 'en' : '';
+      if (instant) openTranslationCard(text, rect, targetOverride);
+      else ui?.showSelectionPill?.(text, rect, {
+        targetLangOverride: targetOverride,
+        onOpen: openTranslationCard,
+      });
     }, 20);
   });
 
+  document.addEventListener('mousemove', (e) => {
+    if (!settings.hoverTranslateEnabled || !altHeld || e.ctrlKey || e.metaKey || e.shiftKey) {
+      if (hoverTargetEl) clearHoverPreview();
+      return;
+    }
+    const selText = (window.getSelection?.()?.toString() || '').trim();
+    if (selText.length > 0) {
+      clearHoverPreview();
+      return;
+    }
+    const cand = findHoverCandidate(e.target);
+    if (cand === hoverTargetEl) return;
+    clearHoverPreview();
+    if (!cand) return;
+    hoverTargetEl = cand;
+    cand.classList.add(HOVER_PREVIEW_CLS);
+    if (cand.getAttribute(ATTR_STATE) === 'done') return;
+    hoverTimer = setTimeout(() => {
+      hoverTimer = null;
+      if (!altHeld || !settings.hoverTranslateEnabled || hoverTargetEl !== cand) return;
+      const curSel = (window.getSelection?.()?.toString() || '').trim();
+      if (curSel.length > 0) return;
+      translateSingleBlock(cand);
+    }, 260);
+  });
+
+  document.addEventListener('click', (e) => {
+    // Blur study mode click toggle to reveal/hide translation
+    if (settings.blockStyle === 'blur' && !e.altKey) {
+      const blk = e.target?.closest?.(`.${BLOCK_CLS}`);
+      if (blk && !blk.classList.contains('bst-loading')) {
+        blk.classList.toggle(REVEALED_CLS);
+        e.stopPropagation();
+        return;
+      }
+    }
+
+    if (!settings.hoverTranslateEnabled || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const selText = (window.getSelection?.()?.toString() || '').trim();
+    if (selText.length > 0) return;
+    const cand = findHoverCandidate(e.target);
+    if (!cand) return;
+    e.preventDefault();
+    e.stopPropagation();
+    clearHoverPreview();
+    if (cand.getAttribute(ATTR_SINGLE) === '1' && cand.getAttribute(ATTR_STATE) === 'done') {
+      clearHostDecoration(cand);
+    } else {
+      translateSingleBlock(cand);
+    }
+  }, true);
+
   document.addEventListener('mousedown', (e) => {
-    if (!activeUiEl || !shadowHost) return;
-    if (e.target !== shadowHost && !e.composedPath().includes(shadowHost)) {
-      dismissSelectionUi();
+    if (!ui?.hasActiveSelectionUi?.()) return;
+    if (!ui.isEventInside?.(e)) {
+      ui.dismissSelection?.(false);
     }
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && activeUiEl) dismissSelectionUi();
+    if (e.key === 'Alt') altHeld = true;
+
+    // Alt + I In-Input Translation
+    if (
+      settings.inputTranslateEnabled &&
+      e.altKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.shiftKey &&
+      (e.code === 'KeyI' || String(e.key || '').toLowerCase() === 'i')
+    ) {
+      const targetInfo = getTranslatableInputTarget(document.activeElement || e.target);
+      if (targetInfo?.blocked) {
+        e.preventDefault();
+        e.stopPropagation();
+        showStatusToast(
+          targetInfo.blocked === 'host'
+            ? 'Đã chặn Alt+I trên trang nhạy cảm hoặc máy cục bộ để bảo vệ dữ liệu.'
+            : 'Đã chặn Alt+I trên ô nhập nhạy cảm (mật khẩu/OTP/thẻ/CCCD/token).',
+          'warn',
+          3200
+        );
+      } else if (targetInfo) {
+        e.preventDefault();
+        e.stopPropagation();
+        translateActiveInput(targetInfo);
+      }
+      return;
+    }
+
+    // Enter / Space toggles reveal on focused blurred block
+    if (settings.blockStyle === 'blur' && (e.key === 'Enter' || e.key === ' ')) {
+      const blk = e.target?.closest?.(`.${BLOCK_CLS}`);
+      if (blk && !blk.classList.contains('bst-loading')) {
+        e.preventDefault();
+        blk.classList.toggle(REVEALED_CLS);
+        return;
+      }
+    }
+
+    if (e.key === 'Escape') {
+      clearHoverPreview();
+      if (ui?.hasActiveSelectionUi?.()) ui.dismissSelection?.(true);
+    }
+  }, true);
+
+  document.addEventListener('keyup', (e) => {
+    if (e.key === 'Alt') {
+      altHeld = false;
+      clearHoverPreview();
+    }
+  });
+
+  window.addEventListener('blur', () => {
+    altHeld = false;
+    clearHoverPreview();
   });
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -863,13 +1200,38 @@
     }
   });
 
+  const DEFAULT_SETTINGS = {
+    targetLang: 'vi',
+    displayMode: 'bilingual',
+    blockStyle: 'border',
+    selectionEnabled: true,
+    hoverTranslateEnabled: true,
+    inputTranslateEnabled: true,
+    fabEnabled: true,
+    fabTopPct: 62,
+    maskPii: true,
+    allowMyMemory: false,
+    autoTranslateDomains: [],
+  };
+
   chrome.storage?.onChanged?.addListener((changes, areaName) => {
     if (areaName !== 'local') return;
-    for (const key of Object.keys(settings)) {
-      if (changes[key]) settings[key] = changes[key].newValue;
+    const prevTargetLang = settings.targetLang;
+    for (const key of Object.keys(DEFAULT_SETTINGS)) {
+      if (changes[key]) {
+        const nextVal = changes[key].newValue;
+        settings[key] = nextVal === undefined ? DEFAULT_SETTINGS[key] : nextVal;
+      }
     }
+    if (typeof settings.targetLang !== 'string' || !settings.targetLang) settings.targetLang = 'vi';
     applyModeClass();
-    if (!settings.selectionEnabled) dismissSelectionUi();
+    syncFabUi();
+    if (!settings.selectionEnabled) ui?.dismissSelection?.(true);
+    if (!settings.hoverTranslateEnabled) clearHoverPreview();
+    if (changes.targetLang && pageActive && settings.targetLang !== prevTargetLang) {
+      stopPageTranslation();
+      startPageTranslation();
+    }
   });
 
   (async () => {
@@ -877,8 +1239,16 @@
       const saved = await chrome.storage.local.get(settings);
       settings = { ...settings, ...saved };
       applyModeClass();
+      syncFabUi();
+      const host = normalizeHost(location.hostname);
+      const autoList = Array.isArray(settings.autoTranslateDomains)
+        ? settings.autoTranslateDomains.map(normalizeHost).filter(Boolean)
+        : [];
+      if (host && autoList.includes(host) && !pageActive) {
+        startPageTranslation();
+      }
     } catch {
-      // Keep defaults
+      syncFabUi();
     }
   })();
 })();

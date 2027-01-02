@@ -1,28 +1,20 @@
-BILINGUAL STUDY TRANSLATOR v2.0.1 — HƯỚNG DẪN SỬ DỤNG
-======================================================
+BILINGUAL STUDY TRANSLATOR v4.0.1 — HƯỚNG DẪN SỬ DỤNG
+========================================================
 
-1. Cập nhật / Cài đặt trong Chrome:
-   - Mở chrome://extensions (bật Chế độ nhà phát triển).
-   - Nếu đã cài: bấm Tải lại (↻) → phiên bản lên 2.0.1.
-   - Nếu cài mới: bấm "Tải tiện ích đã giải nén" và chọn thư mục bilingual-study-translator
-     (thư mục chứa tệp manifest.json).
-   - Bấm F5 trên các tab web đang mở để áp dụng bản mới.
+1. Cài đặt / Cập nhật
+- Mở Chrome -> chrome://extensions/ -> bật "Chế độ dành cho nhà phát triển".
+- Nếu đã cài sẵn: bấm nút xoay (Tải lại) trên đúng thẻ "Bilingual Study Translator", kiểm tra số phiên bản 4.0.1.
+- Nếu cài mới: bấm "Tải tiện ích đã giải nén" -> chọn thư mục chứa manifest.json.
+- Bấm F5 tải lại các trang web đang mở.
 
-2. Cách dùng nhanh:
-   - Phím tắt Alt + T: bật/tắt dịch song ngữ trực tiếp trên trang hiện tại (biểu tượng hiện "ON").
-   - Bấm biểu tượng tiện ích trên thanh công cụ: mở cửa sổ điều khiển & sổ từ vựng.
-   - Kiểu hiển thị:
-     • Song ngữ (gốc + dịch): giữ nguyên 100% node gốc (an toàn cho React/SPA và bố cục flex).
-     • Chỉ hiện tiếng Việt: ẩn chữ gốc bằng CSS (tự giữ nguyên form nhập liệu, nút bấm và liên kết).
-   - Bôi đen từ/câu tiếng Anh:
-     • Bình thường: hiện nút "Dịch" trong Shadow DOM khép kín.
-     • Giữ Alt + bôi đen: mở ngay thẻ dịch (Nghe / Chép / Lưu vào sổ từ, tối đa 300 từ, xác nhận 2 bước khi xóa hết).
+2. Tính năng chính (v4.0.1 — siết bảo mật & độ tin cậy)
+- Nút nổi mép phải (FAB, bật sẵn): rê chuột trượt ra, kéo dọc tự lưu vị trí, bấm 1 lần bật/tắt dịch trang; có nút chuyển nhanh Song ngữ / Chỉ dịch và nút × ẩn tạm trong phiên.
+- Dịch ô nhập bằng Alt + I (bật sẵn): hỗ trợ ô văn bản/tìm kiếm, textarea, contenteditable; tự chặn ô nhạy cảm (mật khẩu, autocomplete password/OTP/thẻ/email/SĐT, inputmode số/SĐT/email, tên/nhãn chứa pass/otp/pin/cvv/cccd/token/secret/key/seed), chặn biểu mẫu có ô mật khẩu, và chặn trên localhost / IP nội bộ / trang đăng nhập / ngân hàng / thanh toán; tự hủy ghi đè nếu bạn đang gõ tiếp trong lúc dịch.
+- Thẻ tra từ nổi (Shadow DOM kín): shimmer skeleton khi tải, nút Ghim, kéo thả thanh tiêu đề, chiều cao tối đa có cuộn khi nội dung dài, đọc 0.95x & 0.7x, Chép, Lưu kèm hộp SRS box=0.
+- 5 kiểu khung song ngữ có xem trước trực tiếp 1 dòng trong Popup: Viền xanh, Nền dịu, Gạch chân, Lượn sóng, Mờ ôn tập.
+- Popup 3 tab trượt mượt: Trang này, Dịch nhanh (có nút xóa nhanh × & shimmer), Sổ từ & Flashcard 3D SRS (Chuỗi ngày SVG lửa, Quên/Nhớ mờ/Rất thuộc, thanh tiến độ, tự đặt lại chuỗi nếu nghỉ ngày, xuất CSV chống công thức Excel).
 
-3. Quyền riêng tư & An toàn dữ liệu v2.0.1:
-   - Không bao giờ quét hoặc gửi nội dung đang soạn trong ô nhập liệu / vùng contenteditable.
-   - Văn bản cần dịch được gửi tới Google Translate (translate.googleapis.com). Dịch vụ dự phòng
-     MyMemory mặc định TẮT — chỉ hoạt động nếu bạn tự bật trong popup (giới hạn <= 1.350 ký tự).
-   - Tự động dừng và giãn cách khi gặp lỗi giới hạn tốc độ (HTTP 429), có thông báo rõ trên màn hình.
-   - Che cục bộ email, số thẻ (chuẩn Luhn), số điện thoại, mật khẩu dạng key=value và API key phổ biến
-     trước khi gửi dịch. Lưu ý: bộ che theo mẫu không thể nhận diện mọi dữ liệu mật tự do — không bật
-     dịch trang trên Gmail, ngân hàng hoặc tài liệu nội bộ nhạy cảm.
+3. Quyền riêng tư & Đường lui
+- Chỉ gửi văn bản cần dịch tới Google Translate (và MyMemory khi bạn tự bật dự phòng). Bộ che PII v4.0.1 che mở rộng khóa API, Bearer/Basic, JWT, PEM private key, mật khẩu/token/URL query tới 4.096 ký tự, CCCD 12 số, SĐT cố định/di động VN, IP nội bộ và số thẻ Luhn (chống đụng độ mã giữ chỗ).
+- Không thêm quyền mới (storage, activeTab và 2 tên miền dịch).
+- Hoàn nguyên bản v4.0.0: khôi phục từ .chanh/checkpoints/20270102-2125_pre_sec_hardening/extension/.

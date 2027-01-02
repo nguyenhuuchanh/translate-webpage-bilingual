@@ -14,17 +14,22 @@ const MYMEMORY_MAX_TOTAL_CHARS = 1350;
 const BASE_RATE_LIMIT_COOLDOWN_MS = 15000;
 const MAX_RATE_LIMIT_COOLDOWN_MS = 60000;
 const TARGET_LANG_RE = /^[a-z]{2,3}(?:-[A-Za-z]{2,4})?$/;
+const SOURCE_LANG_RE = /^(?:auto|[a-z]{2,3}(?:-[A-Za-z]{2,4})?)$/;
 
 const PII_PATTERNS = [
-  /\b(?:sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{12,}|AIza[0-9A-Za-z_-]{20,}|AKIA[0-9A-Z]{16})\b/g,
-  /\bBearer\s+[A-Za-z0-9._~+/=-]{16,}\b/gi,
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]{0,8192}?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
+  /\b(?:sk-[A-Za-z0-9_-]{16,}|sk_(?:live|test)_[A-Za-z0-9_-]{12,}|rk_(?:live|test)_[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|ghs_[A-Za-z0-9]{20,}|ghu_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,}|hf_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{12,}|AIza[0-9A-Za-z_-]{20,}|(?:AKIA|ASIA)[0-9A-Z]{16})\b/g,
+  /\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}\b/gi,
   /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
-  /\b(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token)\s*[:=]\s*(?:'[^'\r\n]{3,120}'|"[^"\r\n]{3,120}"|[^\s,;]{4,120})/gi,
+  /(?:^|[\s?&;,])(?:password|passwd|pwd|pw|secret|api[_-]?key|apikey|access[_-]?token|auth[_-]?token|refresh[_-]?token|client[_-]?secret|session(?:_?id)?|token|otp|pin)\s*[:=]\s*(?:'[^'\r\n]{1,4096}'|"[^"\r\n]{1,4096}"|[^\s,;&'"]{1,4096})/gi,
+  /[?&](?:token|key|api_key|apikey|code|secret|client_secret|refresh_token|access_token|session)=[^\s&#]{1,4096}/gi,
   /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
-  /(?:(?:\+84|0084|0)(?:3|5|7|8|9)\d(?:[ .-]?\d){7}|\+\d{1,3}[ .-]?\(?\d{2,4}\)?[ .-]?\d{3,4}[ .-]?\d{3,4})\b/g,
+  /(?<!\d)(?:(?:\+84|0084)[ .-]?(?:\(0\)[ .-]?)?(?:2\d|[35789]\d)(?:[ .-]?\d){7,8}|0(?:2\d[ .-]?\d(?:[ .-]?\d){6,7}|[35789]\d(?:[ .-]?\d){7})|\+\d{1,3}[ .-]?\(?\d{2,4}\)?[ .-]?\d{3,4}[ .-]?\d{3,4})(?!\d)/g,
+  /(?<!\d)0\d{11}(?!\d)/g,
+  /(?<!\d)(?:10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2})(?!\d)/g,
 ];
 
-const CARD_CANDIDATE_RE = /\b(?:\d[ -]?){13,19}\b/g;
+const CARD_CANDIDATE_RE = /(?<!\d)(?:\d[ .\-\u00A0]?){13,19}(?!\d)/g;
 
 function isValidLuhn(rawDigits) {
   const digits = String(rawDigits || '').replace(/\D+/g, '');
@@ -49,28 +54,39 @@ function maskSensitive(text) {
   const entries = [];
   let masked = text;
   let counter = 1;
-  const issueToken = (match) => {
-    const trimmed = match.replace(/[ -]+$/, '');
-    const suffix = match.slice(trimmed.length);
-    const token = `ZXQ91${counter}QZ`;
-    entries.push({ token, value: trimmed });
+  const nonce = Math.random().toString(36).slice(2, 6).toUpperCase().replace(/[^A-Z0-9]/g, 'X') || 'ABCD';
+  const nextToken = () => {
+    let token = `ZXQ${nonce}${counter}QZ`;
+    while (text.includes(token) || masked.includes(token)) {
+      counter += 1;
+      token = `ZXQ${nonce}${counter}QZ`;
+    }
     counter += 1;
+    return token;
+  };
+  const issueToken = (match) => {
+    const trimmed = match.replace(/[ .\-\u00A0]+$/, '');
+    const suffix = match.slice(trimmed.length);
+    const token = nextToken();
+    entries.push({ token, value: trimmed });
     return token + suffix;
   };
 
   for (const regex of PII_PATTERNS) {
     regex.lastIndex = 0;
     masked = masked.replace(regex, (match) => {
-      const token = `ZXQ91${counter}QZ`;
-      entries.push({ token, value: match });
-      counter += 1;
-      return token;
+      const leadMatch = match.match(/^[\s?&;,]/);
+      const lead = leadMatch ? leadMatch[0] : '';
+      const payload = lead ? match.slice(1) : match;
+      const token = nextToken();
+      entries.push({ token, value: payload });
+      return lead + token;
     });
   }
 
   CARD_CANDIDATE_RE.lastIndex = 0;
   masked = masked.replace(CARD_CANDIDATE_RE, (match) => {
-    const trimmed = match.replace(/[ -]+$/, '');
+    const trimmed = match.replace(/[ .\-\u00A0]+$/, '');
     if (!isValidLuhn(trimmed)) return match;
     return issueToken(match);
   });
@@ -180,8 +196,59 @@ function clearRateLimitStreak() {
   consecutive429 = 0;
 }
 
+function parseGoogleDetailedResponse(data) {
+  if (!Array.isArray(data) || !Array.isArray(data[0])) {
+    throw new Error('Unexpected Google detailed format');
+  }
+  const translated = data[0]
+    .map((seg) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : ''))
+    .join('')
+    .trim();
+  if (!translated) throw new Error('Empty Google detailed result');
+
+  let phonetic = '';
+  for (const seg of data[0]) {
+    if (!Array.isArray(seg)) continue;
+    if (typeof seg[3] === 'string' && seg[3].trim()) {
+      phonetic = seg[3].trim().slice(0, 100);
+      break;
+    }
+  }
+  if (!phonetic) {
+    for (const seg of data[0]) {
+      if (!Array.isArray(seg)) continue;
+      if (typeof seg[2] === 'string' && seg[2].trim() && seg[2].trim().toLowerCase() !== translated.toLowerCase()) {
+        phonetic = seg[2].trim().slice(0, 100);
+        break;
+      }
+    }
+  }
+
+  const dict = [];
+  if (Array.isArray(data[1])) {
+    for (const group of data[1]) {
+      if (dict.length >= 3) break;
+      if (!Array.isArray(group)) continue;
+      const pos = String(group[0] || '').trim();
+      const terms = Array.isArray(group[1])
+        ? group[1].filter((t) => typeof t === 'string' && t.trim()).map((t) => t.trim()).slice(0, 4)
+        : [];
+      if (terms.length > 0) {
+        dict.push({ pos, terms });
+      }
+    }
+  }
+
+  const srcLang = typeof data[2] === 'string' ? data[2].trim() : '';
+  return { translated, phonetic, dict, srcLang };
+}
+
 function cacheKey(text, targetLang, maskPii) {
   return `${targetLang}::${maskPii ? 1 : 0}::${text}`;
+}
+
+function detailCacheKey(text, sourceLang, targetLang, maskPii) {
+  return `detail::${sourceLang}::${targetLang}::${maskPii ? 1 : 0}::${text}`;
 }
 
 async function ensureSessionCache() {
@@ -236,10 +303,10 @@ async function fetchWithTimeout(url, init = {}, timeoutMs = FETCH_TIMEOUT_MS) {
   }
 }
 
-async function translateBatchGoogle(texts, targetLang) {
+async function translateBatchGoogle(texts, targetLang, sourceLang = 'auto') {
   const params = new URLSearchParams();
   for (const t of texts) params.append('q', t);
-  const url = `https://translate.googleapis.com/translate_a/t?client=gtx&sl=auto&tl=${encodeURIComponent(targetLang)}`;
+  const url = `https://translate.googleapis.com/translate_a/t?client=gtx&sl=${encodeURIComponent(sourceLang)}&tl=${encodeURIComponent(targetLang)}`;
   const res = await fetchWithTimeout(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
@@ -251,13 +318,19 @@ async function translateBatchGoogle(texts, targetLang) {
   return parseGoogleBatchResponse(data, texts.length);
 }
 
-async function translateSingleGoogle(text, targetLang) {
+async function translateSingleGoogle(text, targetLang, sourceLang = 'auto', detailed = false) {
+  const extra = detailed ? '&dt=bd&dt=rm' : '';
   const url =
     'https://translate.googleapis.com/translate_a/single' +
-    `?client=gtx&sl=auto&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(text)}`;
+    `?client=gtx&sl=${encodeURIComponent(sourceLang)}&tl=${encodeURIComponent(targetLang)}&dt=t${extra}&q=${encodeURIComponent(text)}`;
   const res = await fetchWithTimeout(url);
   if (!res.ok) throw createHttpError(`Google single HTTP ${res.status}`, res.status);
   const data = await res.json();
+  if (detailed) {
+    const parsed = parseGoogleDetailedResponse(data);
+    clearRateLimitStreak();
+    return { ...parsed, engine: 'google-detail' };
+  }
   if (!Array.isArray(data) || !Array.isArray(data[0])) {
     throw new Error('Unexpected Google single format');
   }
@@ -310,6 +383,86 @@ async function translateSingleFallback(maskedText, targetLang, allowMyMemory) {
     if (err?.status === 429) throw err;
     if (!allowMyMemory) throw err;
     return await translateMyMemory(maskedText, targetLang);
+  }
+}
+
+async function translateDetailed(rawText, options = {}) {
+  await ensureSessionCache();
+  const text = String(rawText || '').trim().slice(0, MAX_INPUT_CHARS);
+  if (!text) return { translated: '', phonetic: '', dict: [], srcLang: '', engine: 'none' };
+
+  const rawSrc = typeof options.sourceLang === 'string' ? options.sourceLang.trim() : '';
+  const sourceLang = SOURCE_LANG_RE.test(rawSrc) ? rawSrc : 'auto';
+  const rawDst = typeof options.targetLang === 'string' ? options.targetLang.trim() : '';
+  const targetLang = TARGET_LANG_RE.test(rawDst) ? rawDst : DEFAULT_TARGET_LANG;
+  const maskPii = options.maskPii !== undefined ? Boolean(options.maskPii) : DEFAULT_MASK_PII;
+  const allowMyMemory =
+    options.allowMyMemory !== undefined ? Boolean(options.allowMyMemory) : DEFAULT_ALLOW_MYMEMORY;
+
+  const maskedInfo = maskPii ? maskSensitive(text) : { masked: text, entries: [] };
+  const key = detailCacheKey(maskedInfo.masked, sourceLang, targetLang, maskPii);
+
+  const finalize = (base, engineOverride) => ({
+    translated: maskPii ? restoreSensitive(base.translated, maskedInfo.entries) : base.translated,
+    phonetic: maskedInfo.entries.length > 0 ? '' : (base.phonetic || ''),
+    dict: maskedInfo.entries.length > 0 ? [] : (Array.isArray(base.dict) ? base.dict : []),
+    srcLang: base.srcLang || '',
+    engine: engineOverride || base.engine || 'google-detail',
+  });
+
+  if (memCache.has(key)) {
+    return finalize(memCache.get(key), 'cache');
+  }
+
+  if (inFlight.has(key)) {
+    const base = await inFlight.get(key);
+    return finalize(base);
+  }
+
+  if (Date.now() < rateLimitedUntil) {
+    const remSec = Math.max(1, Math.ceil((rateLimitedUntil - Date.now()) / 1000));
+    const rlErr = createHttpError(
+      `Máy chủ dịch đang tạm nghỉ giới hạn tốc độ (HTTP 429). Vui lòng chờ ${remSec} giây.`,
+      429
+    );
+    rlErr.retryAfterMs = rateLimitedUntil - Date.now();
+    throw rlErr;
+  }
+
+  let resolveFn;
+  let rejectFn;
+  const promise = new Promise((res, rej) => {
+    resolveFn = res;
+    rejectFn = rej;
+  });
+  promise.catch(() => {});
+  inFlight.set(key, promise);
+
+  try {
+    let base;
+    try {
+      base = await translateSingleGoogle(maskedInfo.masked, targetLang, sourceLang, true);
+    } catch (err) {
+      if (err?.status === 429) throw noteRateLimit();
+      if (!allowMyMemory) throw err;
+      const mm = await translateMyMemory(maskedInfo.masked, targetLang);
+      base = { ...mm, phonetic: '', dict: [] };
+    }
+    const stored = {
+      translated: base.translated,
+      phonetic: base.phonetic || '',
+      dict: Array.isArray(base.dict) ? base.dict : [],
+      srcLang: base.srcLang || '',
+      engine: base.engine || 'google-detail',
+    };
+    setCache(key, stored);
+    inFlight.delete(key);
+    resolveFn(stored);
+    return finalize(stored);
+  } catch (err) {
+    inFlight.delete(key);
+    rejectFn(err);
+    throw err;
   }
 }
 
@@ -514,17 +667,23 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
     if (message.type === 'TRANSLATE_TEXT') {
       (async () => {
         try {
-          const [res] = await translateBatch([message.text], {
+          const opts = {
+            sourceLang: message.sourceLang,
             targetLang: message.targetLang,
             maskPii: message.maskPii,
             allowMyMemory: message.allowMyMemory,
-          });
+          };
+          const res =
+            message.detailed !== false
+              ? await translateDetailed(message.text, opts)
+              : (await translateBatch([message.text], opts))[0];
           sendResponse({ ok: true, ...res });
         } catch (err) {
           sendResponse({
             ok: false,
             error: err?.message || 'Không thể dịch lúc này.',
             status: err?.status || 0,
+            retryAfterMs: err?.retryAfterMs || 0,
           });
         }
       })();
@@ -562,6 +721,8 @@ if (typeof module !== 'undefined' && module.exports) {
     restoreSensitive,
     splitForMyMemory,
     parseGoogleBatchResponse,
+    parseGoogleDetailedResponse,
+    translateDetailed,
     translateBatch,
     memCache,
   };

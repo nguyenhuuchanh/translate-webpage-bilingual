@@ -10,15 +10,17 @@
   <main class="app">
     <header class="header">
       <img src="icons/icon48.png" alt="Logo" class="logo" />
-      <div>
-        <h1>Bilingual Study <span class="ver">v2</span></h1>
-        <p class="subtitle">Dịch song ngữ an toàn &amp; sổ từ</p>
+      <div class="header-copy">
+        <h1>Bilingual Study <span class="ver">v4.0.1</span></h1>
+        <p class="subtitle">Song ngữ, nút nổi, Alt+I &amp; Flashcard 3D</p>
       </div>
     </header>
 
-    <nav class="tabs">
-      <button type="button" id="tab-translate" class="tab active">Dịch trang</button>
-      <button type="button" id="tab-vocab" class="tab">Sổ từ (<span id="vocab-count">0</span>)</button>
+    <nav class="tabs" role="tablist" aria-label="Điều hướng Bilingual Study">
+      <span id="tab-indicator" class="tab-indicator" aria-hidden="true"></span>
+      <button type="button" id="tab-translate" class="tab active" role="tab" aria-selected="true" data-tab="translate" data-index="0">Trang này</button>
+      <button type="button" id="tab-quick" class="tab" role="tab" aria-selected="false" data-tab="quick" data-index="1">Dịch nhanh</button>
+      <button type="button" id="tab-vocab" class="tab" role="tab" aria-selected="false" data-tab="vocab" data-index="2">Sổ từ (<span id="vocab-count">0</span>)</button>
     </nav>
 
     <section id="panel-translate" class="panel">
@@ -27,39 +29,204 @@
       </button>
       <p id="page-msg" class="hint-msg"></p>
 
-      <div class="setting-row">
-        <label for="select-mode">Kiểu hiển thị</label>
-        <select id="select-mode">
-          <option value="bilingual">Song ngữ (gốc + dịch)</option>
-          <option value="translated-only">Chỉ hiện tiếng Việt</option>
+      <div class="lang-grid">
+        <label class="grid-field" for="select-target-lang">
+          <span class="field-lbl">Dịch sang</span>
+          <select id="select-target-lang">
+            <option value="vi">Tiếng Việt</option>
+            <option value="en">English</option>
+            <option value="ja">日本語</option>
+            <option value="ko">한국어</option>
+            <option value="zh-CN">中文 (Giản thể)</option>
+            <option value="fr">Français</option>
+            <option value="de">Deutsch</option>
+          </select>
+        </label>
+        <label class="grid-field" for="select-mode">
+          <span class="field-lbl">Hiển thị</span>
+          <select id="select-mode">
+            <option value="bilingual">Song ngữ</option>
+            <option value="translated-only">Chỉ bản dịch</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="style-card">
+        <div class="style-top">
+          <label for="select-block-style" class="style-lbl">Kiểu khung</label>
+          <select id="select-block-style">
+            <option value="border">Viền xanh</option>
+            <option value="soft">Nền dịu</option>
+            <option value="underline">Gạch chân</option>
+            <option value="wavy">Lượn sóng</option>
+            <option value="blur">Mờ ôn tập</option>
+          </select>
+        </div>
+        <div id="style-preview" class="style-preview" data-style="border" aria-live="polite">
+          <span class="preview-src">Read smoothly</span>
+          <span id="preview-tr" class="preview-tr">Đọc hiểu mượt mà</span>
+        </div>
+      </div>
+
+      <label id="row-auto-site" class="switch-row compact-row" for="toggle-auto-site">
+        <span id="auto-site-label">Tự dịch khi mở trang này</span>
+        <input type="checkbox" id="toggle-auto-site" disabled />
+      </label>
+
+      <div class="mini-toggle-grid">
+        <label class="mini-switch" for="toggle-fab" title="Hiện nút nổi mép phải màn hình để dịch 1 chạm">
+          <span>Nút nổi mép</span>
+          <input type="checkbox" id="toggle-fab" checked />
+        </label>
+        <label class="mini-switch" for="toggle-input-translate" title="Bấm Alt+I trong ô nhập để dịch nhanh (bỏ qua mật khẩu/email/SĐT)">
+          <span>Ô nhập <kbd class="mini-kbd">Alt+I</kbd></span>
+          <input type="checkbox" id="toggle-input-translate" checked />
+        </label>
+        <label class="mini-switch" for="toggle-selection" title="Hiện nút Dịch khi bôi đen văn bản">
+          <span>Bôi đen dịch</span>
+          <input type="checkbox" id="toggle-selection" checked />
+        </label>
+        <label class="mini-switch" for="toggle-hover" title="Giữ Alt + rê chuột dịch lẻ 1 đoạn">
+          <span>Alt + rê chuột</span>
+          <input type="checkbox" id="toggle-hover" checked />
+        </label>
+        <label class="mini-switch" for="toggle-mask" title="Che email, thẻ, SĐT và khóa API trước khi gửi dịch">
+          <span>Che dữ liệu</span>
+          <input type="checkbox" id="toggle-mask" checked />
+        </label>
+        <label class="mini-switch" for="toggle-mymemory" title="Dùng MyMemory dự phòng khi Google lỗi">
+          <span>MyMemory phụ</span>
+          <input type="checkbox" id="toggle-mymemory" />
+        </label>
+      </div>
+
+      <p class="footer-note">Chỉ dùng trên nội dung học tập. <code>Alt+I</code> tự chặn ô mật khẩu/OTP/thẻ/CCCD và trang đăng nhập/ngân hàng/nội bộ.</p>
+    </section>
+
+    <section id="panel-quick" class="panel hidden">
+      <div class="quick-pair">
+        <select id="quick-src-lang" aria-label="Ngôn ngữ nguồn">
+          <option value="auto">Tự nhận</option>
+          <option value="vi">Tiếng Việt</option>
+          <option value="en">English</option>
+          <option value="ja">日本語</option>
+          <option value="ko">한국어</option>
+          <option value="zh-CN">中文</option>
+          <option value="fr">Français</option>
+          <option value="de">Deutsch</option>
+        </select>
+        <button type="button" id="btn-swap-lang" class="swap-btn" title="Đảo chiều ngôn ngữ" aria-label="Đảo chiều ngôn ngữ">⇄</button>
+        <select id="quick-dst-lang" aria-label="Ngôn ngữ đích">
+          <option value="vi">Tiếng Việt</option>
+          <option value="en">English</option>
+          <option value="ja">日本語</option>
+          <option value="ko">한국어</option>
+          <option value="zh-CN">中文</option>
+          <option value="fr">Français</option>
+          <option value="de">Deutsch</option>
         </select>
       </div>
 
-      <label class="switch-row" for="toggle-selection">
-        <span>Hiện nút Dịch khi bôi đen</span>
-        <input type="checkbox" id="toggle-selection" checked />
-      </label>
+      <div class="quick-box">
+        <div class="quick-input-wrap">
+          <textarea id="quick-input" rows="3" maxlength="1500" placeholder="Nhập hoặc dán văn bản (Ctrl+Enter để dịch)..."></textarea>
+          <button type="button" id="btn-quick-clear" class="quick-clear hidden" aria-label="Xóa nội dung nhập" title="Xóa nhanh">×</button>
+        </div>
+        <div class="quick-actions">
+          <span id="quick-count" class="char-count">0/1500</span>
+          <button type="button" id="btn-quick-translate" class="primary-btn quick-go">Dịch</button>
+        </div>
+      </div>
 
-      <label class="switch-row" for="toggle-mask">
-        <span>Che email, thẻ, SĐT &amp; khóa API phổ biến</span>
-        <input type="checkbox" id="toggle-mask" checked />
-      </label>
+      <p id="quick-error" class="hint-msg"></p>
 
-      <label class="switch-row" for="toggle-mymemory">
-        <span>Dự phòng MyMemory khi Google lỗi (≤1.350 ký tự)</span>
-        <input type="checkbox" id="toggle-mymemory" />
-      </label>
+      <div id="quick-loading" class="quick-result quick-skeleton hidden" aria-label="Đang dịch">
+        <div class="sk-line w-40"></div>
+        <div class="sk-line w-95"></div>
+        <div class="sk-line w-70"></div>
+      </div>
 
-      <p class="footer-note">Văn bản cần dịch được gửi tới <strong>Google Translate</strong> (và <strong>MyMemory</strong> nếu bạn tự bật dự phòng). Bộ che tự động có giới hạn — không bật dịch trên trang ngân hàng, mật khẩu hay tài liệu mật.</p>
+      <div id="quick-result" class="quick-result hidden">
+        <div class="quick-res-head">
+          <span id="quick-res-meta" class="lang-chip">AUTO → VI</span>
+          <div class="vocab-actions">
+            <button type="button" id="btn-quick-speak" class="icon-btn">Nghe</button>
+            <button type="button" id="btn-quick-copy" class="icon-btn">Chép</button>
+            <button type="button" id="btn-quick-save" class="icon-btn">Lưu sổ từ</button>
+          </div>
+        </div>
+        <div id="quick-res-phonetic" class="res-phonetic hidden"></div>
+        <div id="quick-res-text" class="res-main"></div>
+        <div id="quick-res-dict" class="res-dict hidden"></div>
+      </div>
     </section>
 
     <section id="panel-vocab" class="panel hidden">
-      <div class="vocab-toolbar">
-        <button type="button" id="btn-export-csv" class="small-btn">Xuất CSV</button>
-        <button type="button" id="btn-clear-vocab" class="small-btn danger">Xóa hết</button>
+      <div class="vocab-stats-bar">
+        <span class="streak-badge" title="Chuỗi ngày ôn từ liên tiếp">
+          <svg class="flame-svg" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12.6 2.2c.2 2.9-1.1 4.8-2.4 6.4-.8 1-1.5 2-1.5 3.3 0 1.3.7 2.4 1.6 3.1-.1-1.2.4-2.3 1.4-3.2.2 1.6 1.2 2.4 1.7 3.7.4 1.1.2 2.6-.7 3.6 2.9-.7 5.3-3.2 5.3-6.6 0-3.3-2.2-6-3.7-7.7-.6-.7-1.1-1.6-1.7-2.6z" fill="url(#bstFlame)"/>
+            <path d="M11.6 21.6c-3.3-.2-5.6-2.9-5.6-6.2 0-2.6 1.5-4.7 3.1-6.5.9-1 1.7-2.1 2-3.5.3 1.8-.3 3.3-1.4 4.8-.9 1.3-1.6 2.4-1.6 4.1 0 2.1 1.4 4.1 3.5 4.9.1 1 .1 1.8 0 2.4z" fill="#fb923c" opacity=".9"/>
+            <defs>
+              <linearGradient id="bstFlame" x1="12" y1="2" x2="12" y2="21" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#fde047"/>
+                <stop offset="55%" stop-color="#fb923c"/>
+                <stop offset="100%" stop-color="#f43f5e"/>
+              </linearGradient>
+            </defs>
+          </svg>
+          <span>Chuỗi <strong id="streak-count">0</strong> ngày</span>
+        </span>
+        <span class="mastery-chip"><strong id="mastered-count">0</strong>/<span id="total-vocab-stats">0</span> thuộc</span>
       </div>
-      <ul id="vocab-list" class="vocab-list"></ul>
-      <p id="vocab-empty" class="empty-note">Chưa có từ nào (tối đa 300 từ). Bôi đen từ tiếng Anh rồi bấm "Lưu".</p>
+
+      <div id="vocab-browse-view" class="panel-inner">
+        <input type="search" id="vocab-search" class="search-input" placeholder="Tìm từ hoặc nghĩa..." />
+        <div class="vocab-toolbar">
+          <button type="button" id="btn-flashcard" class="small-btn accent-btn">Ôn tập 3D</button>
+          <button type="button" id="btn-export-csv" class="small-btn">Xuất CSV</button>
+          <button type="button" id="btn-clear-vocab" class="small-btn danger">Xóa hết</button>
+        </div>
+        <ul id="vocab-list" class="vocab-list"></ul>
+        <p id="vocab-empty" class="empty-note">Chưa có từ nào (tối đa 300 từ). Bôi đen từ rồi bấm "Lưu".</p>
+      </div>
+
+      <div id="flashcard-box" class="flashcard-box hidden">
+        <div class="fc-head">
+          <div class="fc-meta">
+            <span id="fc-progress" class="fc-progress">1 / 1</span>
+            <span id="fc-box-badge" class="srs-badge box-0">Mới</span>
+          </div>
+          <div class="vocab-actions">
+            <button type="button" id="btn-fc-speak" class="icon-btn">Nghe</button>
+            <button type="button" id="btn-fc-exit" class="icon-btn">Thoát ôn</button>
+          </div>
+        </div>
+        <div class="fc-progress-track" aria-hidden="true">
+          <div id="fc-progress-bar" class="fc-progress-bar"></div>
+        </div>
+
+        <div class="fc-scene">
+          <button type="button" id="fc-card" class="fc-inner" aria-live="polite" aria-pressed="false">
+            <span class="fc-face fc-front">
+              <span id="fc-front-lbl" class="fc-side">MẶT TRƯỚC · Bấm để lật</span>
+              <strong id="fc-front-main" class="fc-main"></strong>
+              <span id="fc-front-sub" class="fc-sub"></span>
+            </span>
+            <span class="fc-face fc-back">
+              <span id="fc-back-lbl" class="fc-side">NGHĨA · Bấm để lật lại</span>
+              <strong id="fc-back-main" class="fc-main"></strong>
+              <span id="fc-back-sub" class="fc-sub"></span>
+            </span>
+          </button>
+        </div>
+
+        <div class="fc-actions">
+          <button type="button" id="btn-fc-forgot" class="small-btn danger-soft">Quên</button>
+          <button type="button" id="btn-fc-again" class="small-btn warn-soft">Nhớ mờ</button>
+          <button type="button" id="btn-fc-known" class="small-btn accent-btn">Rất thuộc</button>
+        </div>
+      </div>
     </section>
   </main>
   <script src="popup.js"></script>
